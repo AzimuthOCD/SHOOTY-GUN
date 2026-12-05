@@ -3,13 +3,13 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import * as tex from './textures';
 
 // World units: 1 unit = 1 block. y is up, the tower sits down the -z axis.
-export const ROCK_Z = -14;
+export const ROCK_Z = -9.5;
 export const ROCK_TOP = 3;
-export const GUN_PIVOT = new THREE.Vector3(0, 2.5, 2.2);
+export const GUN_PIVOT = new THREE.Vector3(0, 2.15, 3.3);
 export const GUN_SCALE = 0.8;
 export const BARREL_LEN = 1.75 * GUN_SCALE;
-const CAM_POS = new THREE.Vector3(0, 3.7, 7.2);
-const CAM_LOOK = new THREE.Vector3(0, 4.9, ROCK_Z);
+const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
+const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
 export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank';
 
@@ -324,7 +324,7 @@ for (let i = 0; i < 10; i++) {
   luminaria(Math.cos(a) * 6.5, ROCK_Z + Math.sin(a) * 4);
 }
 
-tumbleweedSnowman(-7.5, -9, 0.5);
+tumbleweedSnowman(-10.5, -8, 0.6);
 tumbleweedTree(13, -32, 1.6);
 tumbleweedTree(-24, -55, 1.3);
 
