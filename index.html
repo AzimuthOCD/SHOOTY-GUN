@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SHOOTY GUN!" />
+    <meta name="theme-color" content="#ff8a3d" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
+    <title>SHOOTY GUN!</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="pill ammo-pill">
+          <span class="pill-label">AMMO</span>
+          <span id="ammo" class="pill-value">10</span>
+        </div>
+      </div>
+      <div class="hud-center">
+        <div id="level-label" class="level-label">LEVEL 1</div>
+        <div class="progress"><div id="progress-fill" class="progress-fill"></div></div>
+      </div>
+      <div class="hud-right">
+        <div class="pill coin-pill"><span class="coin"></span><span id="coins" class="pill-value">0</span></div>
+        <button id="pause-btn" class="round-btn" aria-label="Pause"><span class="pause-icon"></span></button>
+      </div>
+    </div>
+
+    <div id="boosters" class="hidden">
+      <button class="booster" data-booster="triple" aria-label="Triple shot">
+        <span class="b-icon">⁂</span><span class="b-name">TRIPLE</span><span class="b-count">2</span>
+      </button>
+      <button class="booster" data-booster="mega" aria-label="Mega ball">
+        <span class="b-icon">●</span><span class="b-name">MEGA</span><span class="b-count">2</span>
+      </button>
+      <button class="booster" data-booster="bomb" aria-label="Bomb ball">
+        <span class="b-icon">✹</span><span class="b-name">BOMB</span><span class="b-count">2</span>
+      </button>
+      <button class="booster" data-booster="rapid" aria-label="Rapid fire">
+        <span class="b-icon">»</span><span class="b-name">RAPID</span><span class="b-count">2</span>
+      </button>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <div id="title-screen" class="screen">
+      <h1 class="logo"><span>SHOOTY</span><span>GUN!</span></h1>
+      <p class="tagline">Knock it all off the rock.</p>
+      <button id="play-btn" class="big-btn green">PLAY</button>
+      <div id="title-level" class="sub">LEVEL 1</div>
+    </div>
+
+    <div id="pause-screen" class="screen dim hidden">
+      <div class="card">
+        <h2>PAUSED</h2>
+        <button id="resume-btn" class="big-btn green">RESUME</button>
+        <button id="restart-btn" class="big-btn orange">RESTART</button>
+        <button id="sound-btn" class="big-btn blue">SOUND: ON</button>
+        <button id="home-btn" class="big-btn plain">HOME</button>
+      </div>
+    </div>
+
+    <div id="win-screen" class="screen dim hidden">
+      <div class="card">
+        <h2 class="win-title">NAILED IT!</h2>
+        <div id="stars" class="stars"><span>★</span><span>★</span><span>★</span></div>
+        <div class="reward"><span class="coin big"></span><span id="reward-amount">+10</span></div>
+        <button id="next-btn" class="big-btn green">NEXT</button>
+        <button id="replay-btn" class="big-btn plain">REPLAY</button>
+      </div>
+    </div>
+
+    <div id="lose-screen" class="screen dim hidden">
+      <div class="card">
+        <h2 class="lose-title">OUT OF AMMO!</h2>
+        <p id="lose-left" class="sub dark">3 blocks left</p>
+        <button id="more-ammo-btn" class="big-btn orange">+5 AMMO <span class="coin"></span> 30</button>
+        <button id="retry-btn" class="big-btn green">RETRY</button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
