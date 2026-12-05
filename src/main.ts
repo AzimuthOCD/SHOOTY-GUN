@@ -26,7 +26,6 @@ import {
   resize,
   setFlash,
   setRock,
-  toScreen,
   updateCamera,
   updateEffects,
 } from './scene';
@@ -237,18 +236,6 @@ function wakeAll() {
 
 // ---------------------------------------------------------------- blocks + blasts
 
-function floatText(pos: THREE.Vector3, text: string) {
-  const s = toScreen(pos);
-  if (s.behind) return;
-  const el = document.createElement('div');
-  el.className = 'float-text';
-  el.textContent = text;
-  el.style.left = `${s.x}px`;
-  el.style.top = `${s.y}px`;
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 900);
-}
-
 function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom') {
   if (b.dead) return;
   b.dead = true;
@@ -262,7 +249,6 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom') {
   if (how === 'shatter') sfx.glass();
   else sfx.pop();
   saveData.coins += 1;
-  floatText(pos, '+1');
   wakeAll();
   updateHud();
   if (b.kind === 'tnt' && how !== 'boom') queueBlast(pos, 0);
@@ -439,9 +425,6 @@ function fire() {
   addShake(mega ? 0.25 : 0.06);
   if (mega) sfx.bigShoot();
   else sfx.shoot();
-  const muzzle = GUN_PIVOT.clone().addScaledVector(dirFrom(gun.yaw, gun.pitch), BARREL_LEN + 0.2);
-  burst(muzzle, '#ffffff', 6, 2, 0.18, -1);
-  burst(muzzle, '#ffd23f', 4, 3, 0.14, 0);
   loseWait = 0;
   loseSettled = 0;
   updateHud();
@@ -462,11 +445,9 @@ function updateBalls(dt: number) {
   }
   for (const ball of balls) {
     if (!ball.dead) continue;
-    const pos = v3(ball.body);
     for (const [h, b] of ballByCollider) if (b === ball) ballByCollider.delete(h);
     world.removeRigidBody(ball.body);
     disposeMesh(ball.mesh);
-    if (!ball.bomb) burst(pos, '#ffffff', 5, 1.5, 0.15, -1);
   }
   balls = balls.filter((b) => !b.dead);
 }
