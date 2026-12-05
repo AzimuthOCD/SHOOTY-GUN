@@ -253,7 +253,9 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom') {
   world.removeRigidBody(b.body);
   disposeMesh(b.mesh);
   cleared++;
-  burst(pos, BLOCK_COLORS[b.kind], how === 'shatter' ? 22 : 14, how === 'shatter' ? 5 : 6);
+  const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
+  burst(pos, color, how === 'shatter' ? 22 : 14, how === 'shatter' ? 5 : 6);
+  if (b.kind === 'crate') burst(pos, '#ffd23f', 6, 5, 0.12);
   if (how === 'shatter') sfx.glass();
   else sfx.pop();
   saveData.coins += 1;
@@ -820,7 +822,7 @@ function step(dt: number) {
       winTimer = 1.2;
       sfx.win();
       confetti();
-      toast('CLEARED!');
+      toast('SLEIGHED IT!');
     }
     if (winTimer >= 0) {
       winTimer -= dt;

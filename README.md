@@ -1,7 +1,8 @@
 # SHOOTY GUN!
 
-A 3D physics knockdown game for the web, built for iPad. You stand behind a
-googly-eyed blaster, tap where you want the ball to land, the gun works out
+An Arizona Christmas 3D physics knockdown game for the web, built for iPad.
+You stand behind a googly-eyed blaster in a Santa hat, out in the desert at
+dusk among saguaros in string lights, luminarias and a tumbleweed snowman, tap where you want the ball to land, the gun works out
 the arc, and you knock every block off the floating rock before you run out
 of ammo.
 
@@ -29,14 +30,14 @@ Share > Add to Home Screen for a full screen, app-like version.
 
 ### Blocks
 
-| Block  | Behavior                         |
-| ------ | -------------------------------- |
-| Crate  | Standard                         |
-| Plank  | Long, thin shelf                 |
-| Stone  | Heavy, hard to shift             |
-| Glass  | Shatters on any decent hit       |
-| Drum   | Upright cylinder, tips and rolls |
-| TNT    | Explodes when hit, chains        |
+| Block (code) | Looks like      | Behavior                         |
+| ------------ | --------------- | -------------------------------- |
+| Crate `C`    | Wrapped present | Standard                         |
+| Plank `=`    | Shelf in lights | Long, thin shelf                 |
+| Stone `S`    | Adobe brick     | Heavy, hard to shift             |
+| Glass `G`    | Ice block       | Shatters on any decent hit       |
+| Drum `B`     | Candy-cane drum | Upright cylinder, tips and rolls |
+| TNT `T`      | TNT with holly  | Explodes when hit, chains        |
 
 ### Boosters
 

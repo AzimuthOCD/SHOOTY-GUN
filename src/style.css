@@ -11,7 +11,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #2a1640;
+  background: #16163f;
   font-family: 'Lilita One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
   color: #fff;
   overscroll-behavior: none;
@@ -163,6 +163,8 @@ body {
   border-radius: 22px;
   border: 4px solid #3b1f4f;
   background: linear-gradient(#ffe066, #ffb703);
+  background-image: repeating-linear-gradient(135deg, rgba(229, 56, 59, 0.18) 0 8px, transparent 8px 16px),
+    linear-gradient(#ffe066, #ffb703);
   box-shadow: 0 6px 0 #3b1f4f;
   color: #3b1f4f;
   font-family: inherit;
@@ -256,18 +258,19 @@ body {
 }
 .logo span {
   font-size: clamp(80px, 15vw, 170px);
-  color: #ffe066;
+  color: #fff7f2;
   -webkit-text-stroke: 10px #3b1f4f;
   paint-order: stroke fill;
   text-shadow: 0 12px 0 #3b1f4f;
 }
 .logo span + span {
-  color: #ff5a8a;
+  color: #e5383b;
   font-size: clamp(96px, 18vw, 210px);
 }
 .tagline {
   margin: 0;
-  font-size: 26px;
+  font-size: 34px;
+  color: #7dff9e;
   -webkit-text-stroke: 2px #3b1f4f;
   paint-order: stroke fill;
 }

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 
 // Every texture is painted on a canvas at startup, so the game ships no image files.
 
-const INK = '#3b1f4f';
 
 function canvasTex(size: number, paint: (g: CanvasRenderingContext2D, s: number) => void, repeat = 1) {
   const c = document.createElement('canvas');
@@ -25,34 +24,58 @@ function border(g: CanvasRenderingContext2D, s: number, color: string, w: number
   g.strokeRect(w / 2, w / 2, s - w, s - w);
 }
 
-export function crateTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#e8a052';
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(150,80,30,0.35)';
-    g.lineWidth = 3;
-    for (let y = 22; y < s; y += 22) {
-      g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(s, y);
-      g.stroke();
-    }
-    g.strokeStyle = '#a85d24';
-    g.lineWidth = 14;
-    g.beginPath();
-    g.moveTo(12, 12);
-    g.lineTo(s - 12, s - 12);
-    g.stroke();
-    border(g, s, '#a85d24', 18);
-    border(g, s, INK, 5);
-  });
+/** Wrapped presents. Each wrap is a paper colour, a pattern and a ribbon colour. */
+const WRAPS = [
+  { paper: '#d62839', dots: '#ffd6dc', ribbon: '#2fb36d' },
+  { paper: '#1f9d55', dots: '#c9f5d9', ribbon: '#e5383b' },
+  { paper: '#2f6fd6', dots: '#ffffff', ribbon: '#ffd23f' },
+  { paper: '#f5f0e6', dots: '#e5383b', ribbon: '#d62839' },
+  { paper: '#ffb703', dots: '#fff3c4', ribbon: '#8e3a74' },
+];
+
+export function giftTextures() {
+  return WRAPS.map((w, i) =>
+    canvasTex(128, (g, s) => {
+      g.fillStyle = w.paper;
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = w.dots;
+      if (i % 2 === 0) {
+        for (let y = 10; y < s; y += 24)
+          for (let x = (y / 24) % 2 ? 22 : 10; x < s; x += 24) {
+            g.beginPath();
+            g.arc(x, y, 4, 0, Math.PI * 2);
+            g.fill();
+          }
+      } else {
+        g.lineWidth = 7;
+        g.strokeStyle = w.dots;
+        for (let k = -s; k < s * 2; k += 26) {
+          g.beginPath();
+          g.moveTo(k, 0);
+          g.lineTo(k + s, s);
+          g.stroke();
+        }
+      }
+      // Ribbon cross
+      g.fillStyle = w.ribbon;
+      g.fillRect(s / 2 - 11, 0, 22, s);
+      g.fillRect(0, s / 2 - 11, s, 22);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(s / 2 - 11, 0, 5, s);
+      g.fillRect(0, s / 2 - 11, s, 5);
+      border(g, s, '#3b1f4f', 5);
+    }),
+  );
 }
+
+export const RIBBON_COLORS = WRAPS.map((w) => w.ribbon);
+export const PAPER_COLORS = WRAPS.map((w) => w.paper);
 
 export function plankTexture() {
   return canvasTex(128, (g, s) => {
-    g.fillStyle = '#d98b45';
+    g.fillStyle = '#c97c3d';
     g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(120,60,20,0.45)';
+    g.strokeStyle = 'rgba(110,55,20,0.45)';
     g.lineWidth = 3;
     for (let y = 16; y < s; y += 26) {
       g.beginPath();
@@ -60,47 +83,73 @@ export function plankTexture() {
       g.bezierCurveTo(s * 0.3, y + 6, s * 0.6, y - 6, s, y);
       g.stroke();
     }
-    border(g, s, INK, 6);
+    // A string of little lights along the shelf
+    g.strokeStyle = '#1f6b3a';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(0, s * 0.5);
+    g.quadraticCurveTo(s * 0.25, s * 0.7, s * 0.5, s * 0.5);
+    g.quadraticCurveTo(s * 0.75, s * 0.7, s, s * 0.5);
+    g.stroke();
+    const bulbs = ['#ff4f5e', '#ffd23f', '#3ee07c', '#4fb3ff'];
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = bulbs[i];
+      g.beginPath();
+      g.ellipse(s * (0.125 + i * 0.25), s * 0.62, 7, 10, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    border(g, s, '#3b1f4f', 6);
   });
 }
 
+/** Adobe brick: heavy, sun-baked, with a bit of straw in it. */
 export function stoneTexture() {
   return canvasTex(128, (g, s) => {
-    const grad = g.createLinearGradient(0, 0, 0, s);
-    grad.addColorStop(0, '#c9d0dc');
-    grad.addColorStop(1, '#8b95a8');
-    g.fillStyle = grad;
+    g.fillStyle = '#c4703f';
     g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(59,31,79,0.12)';
-    for (let i = 0; i < 40; i++) g.fillRect(Math.random() * s, Math.random() * s, 6, 6);
-    g.strokeStyle = 'rgba(59,31,79,0.5)';
-    g.lineWidth = 4;
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(30, 20);
-    g.lineTo(55, 55);
-    g.lineTo(40, 90);
-    g.moveTo(85, 100);
-    g.lineTo(100, 70);
-    g.stroke();
-    border(g, s, INK, 6);
+    g.fillStyle = 'rgba(255,210,160,0.25)';
+    for (let i = 0; i < 50; i++) g.fillRect(Math.random() * s, Math.random() * s, 5, 4);
+    g.strokeStyle = 'rgba(240,200,120,0.6)';
+    g.lineWidth = 2;
+    for (let i = 0; i < 14; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 8 + Math.random() * 8, y + (Math.random() - 0.5) * 6);
+      g.stroke();
+    }
+    // Mortar lines: two courses of brick
+    g.fillStyle = '#e8b98a';
+    g.fillRect(0, s / 2 - 4, s, 8);
+    g.fillRect(s / 2 - 4, 0, 8, s / 2);
+    g.fillRect(s / 4 - 4, s / 2, 8, s / 2);
+    g.fillRect((s * 3) / 4 - 4, s / 2, 8, s / 2);
+    border(g, s, '#3b1f4f', 6);
   });
 }
 
+/** Ice block: rare in Arizona, so it shatters easily. */
 export function glassTexture() {
   return canvasTex(128, (g, s) => {
-    g.fillStyle = 'rgba(200,240,255,0.9)';
+    const grad = g.createLinearGradient(0, 0, s, s);
+    grad.addColorStop(0, 'rgba(235,250,255,0.95)');
+    grad.addColorStop(1, 'rgba(160,220,255,0.9)');
+    g.fillStyle = grad;
     g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#ffffff';
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
     g.lineCap = 'round';
-    g.lineWidth = 9;
+    g.lineWidth = 8;
     g.beginPath();
-    g.moveTo(28, 76);
-    g.lineTo(62, 30);
+    g.moveTo(26, 74);
+    g.lineTo(58, 30);
     g.moveTo(56, 98);
-    g.lineTo(90, 52);
+    g.lineTo(88, 54);
     g.stroke();
-    border(g, s, '#2b6f9c', 7);
+    // Frost speckles
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    for (let i = 0; i < 30; i++) g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
+    border(g, s, '#4a9fd1', 7);
   });
 }
 
@@ -110,43 +159,63 @@ export function tntTexture() {
     g.fillRect(0, 0, s, s);
     g.fillStyle = '#fff3c4';
     g.fillRect(0, s * 0.33, s, s * 0.34);
-    g.fillStyle = INK;
+    g.fillStyle = '#3b1f4f';
     g.font = 'bold 40px "Lilita One", Arial Black, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('TNT', s / 2, s / 2 + 2);
-    border(g, s, INK, 6);
+    // Holly sprig in the corner
+    g.fillStyle = '#1f9d55';
+    for (const [x, y, r] of [
+      [18, 16, 0.5],
+      [36, 14, -0.5],
+    ] as const) {
+      g.beginPath();
+      g.ellipse(x, y, 13, 6, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = '#ffd23f';
+    g.beginPath();
+    g.arc(27, 22, 5, 0, Math.PI * 2);
+    g.arc(32, 26, 5, 0, Math.PI * 2);
+    g.fill();
+    border(g, s, '#3b1f4f', 6);
   });
 }
 
+/** Candy-cane striped drum. */
 export function barrelSideTexture() {
   return canvasTex(128, (g, s) => {
-    g.fillStyle = '#2f8cff';
+    g.fillStyle = '#fff7f2';
     g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(255,255,255,0.25)';
-    g.fillRect(s * 0.15, 0, s * 0.08, s);
-    g.fillStyle = '#fff7e8';
-    for (const y of [10, s - 26]) {
-      g.fillRect(0, y, s, 16);
-      g.fillStyle = INK;
-      g.fillRect(0, y + 6, s, 4);
-      g.fillStyle = '#fff7e8';
+    g.strokeStyle = '#e5383b';
+    g.lineWidth = 14;
+    for (let k = -s; k < s * 2; k += 34) {
+      g.beginPath();
+      g.moveTo(k, 0);
+      g.lineTo(k + s * 0.6, s);
+      g.stroke();
     }
+    g.fillStyle = '#1f9d55';
+    g.fillRect(0, 0, s, 10);
+    g.fillRect(0, s - 10, s, 10);
   });
 }
 
 export function barrelTopTexture() {
   return canvasTex(128, (g, s) => {
-    g.fillStyle = '#2f8cff';
+    g.fillStyle = '#fff7f2';
     g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#fff7e8';
-    g.lineWidth = 10;
+    g.fillStyle = '#e5383b';
+    for (let i = 0; i < 8; i += 2) {
+      g.beginPath();
+      g.moveTo(s / 2, s / 2);
+      g.arc(s / 2, s / 2, s / 2, (i / 8) * Math.PI * 2, ((i + 1) / 8) * Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = '#1f9d55';
     g.beginPath();
-    g.arc(s / 2, s / 2, s * 0.36, 0, Math.PI * 2);
-    g.stroke();
-    g.fillStyle = INK;
-    g.beginPath();
-    g.arc(s * 0.65, s * 0.4, 8, 0, Math.PI * 2);
+    g.arc(s / 2, s / 2, 12, 0, Math.PI * 2);
     g.fill();
   });
 }
@@ -155,21 +224,18 @@ export function sandTexture() {
   return canvasTex(
     256,
     (g, s) => {
-      g.fillStyle = '#f2a65a';
+      g.fillStyle = '#e9a062';
       g.fillRect(0, 0, s, s);
       for (let i = 0; i < 900; i++) {
         g.fillStyle = Math.random() < 0.5 ? 'rgba(255,220,170,0.35)' : 'rgba(190,100,50,0.25)';
         g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
       }
-      g.strokeStyle = 'rgba(255,230,180,0.5)';
-      g.lineWidth = 3;
-      for (let i = 0; i < 10; i++) {
-        const x = Math.random() * s;
-        const y = Math.random() * s;
+      // A light dusting of snow
+      for (let i = 0; i < 260; i++) {
+        g.fillStyle = `rgba(255,255,255,${0.35 + Math.random() * 0.4})`;
         g.beginPath();
-        g.moveTo(x, y);
-        g.quadraticCurveTo(x + 20, y - 5, x + 50, y);
-        g.stroke();
+        g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 2.5, 0, Math.PI * 2);
+        g.fill();
       }
     },
     40,
@@ -194,23 +260,28 @@ export function slabTexture() {
     grad.addColorStop(1, '#f0a868');
     g.fillStyle = grad;
     g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(180,90,50,0.2)';
-    for (let i = 0; i < 25; i++) g.fillRect(Math.random() * s, Math.random() * s, 5, 5);
+    g.fillStyle = 'rgba(255,255,255,0.7)';
+    for (let i = 0; i < 40; i++) {
+      g.beginPath();
+      g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 2, 0, Math.PI * 2);
+      g.fill();
+    }
   });
 }
 
 /** Vertical sunset gradient for the sky. */
+/** Winter dusk over the desert: deep blue up top, pink and orange at the horizon. */
 export function skyTexture() {
   const c = document.createElement('canvas');
   c.width = 4;
   c.height = 512;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#3a1f6b');
-  grad.addColorStop(0.35, '#7a2f86');
-  grad.addColorStop(0.62, '#d2468a');
-  grad.addColorStop(0.82, '#ff8a3d');
-  grad.addColorStop(1, '#ffc46b');
+  grad.addColorStop(0, '#16163f');
+  grad.addColorStop(0.35, '#3a2a78');
+  grad.addColorStop(0.62, '#a8458f');
+  grad.addColorStop(0.82, '#ff7f5a');
+  grad.addColorStop(1, '#ffb86b');
   g.fillStyle = grad;
   g.fillRect(0, 0, 4, 512);
   const t = new THREE.CanvasTexture(c);
@@ -247,4 +318,20 @@ export function toonRamp() {
   t.magFilter = THREE.NearestFilter;
   t.needsUpdate = true;
   return t;
+}
+
+/** Plain wooden crate, used for the gun's stand. */
+export function crateTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#e8a052';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = '#a85d24';
+    g.lineWidth = 14;
+    g.beginPath();
+    g.moveTo(12, 12);
+    g.lineTo(s - 12, s - 12);
+    g.stroke();
+    border(g, s, '#a85d24', 18);
+    border(g, s, '#3b1f4f', 5);
+  });
 }

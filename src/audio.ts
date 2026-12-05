@@ -97,7 +97,12 @@ export const sfx = {
     burst(0.7, 1200, 0.6);
   },
   win() {
-    [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.22, 'square', 0.12, i * 0.12));
+    // Bright rising chime with a shimmer of bells
+    [784, 988, 1175, 1568].forEach((f, i) => {
+      tone(f, f, 0.5, 'sine', 0.16, i * 0.11);
+      tone(f * 2.76, f * 2.76, 0.25, 'sine', 0.05, i * 0.11);
+    });
+    for (let i = 0; i < 6; i++) tone(4200 + i * 150, 3800, 0.06, 'triangle', 0.04, 0.05 + i * 0.07);
   },
   lose() {
     [392, 330, 262].forEach((f, i) => tone(f, f * 0.95, 0.3, 'triangle', 0.18, i * 0.18));
