@@ -215,8 +215,10 @@ function buildLevel(index: number) {
   }
 
   totalBlocks = blocks.length;
-  // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion.
-  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + 4));
+  // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
+  // plus extra for heavy adobe.
+  const adobe = blocks.filter((b) => b.kind === 'stone').length;
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + adobe * 0.35 + 4));
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
