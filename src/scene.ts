@@ -728,30 +728,6 @@ export function poseGun(yaw: number, pitch: number, recoil: number, blink: numbe
   gunRig.tank.color.set(tint ?? '#ff4f9a');
 }
 
-// ---------------------------------------------------------------- aim dots
-
-const dotMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthTest: false });
-const dotGeo = new THREE.SphereGeometry(0.09, 10, 8);
-const dots: THREE.Mesh[] = [];
-for (let i = 0; i < 24; i++) {
-  const d = new THREE.Mesh(dotGeo, dotMat);
-  d.renderOrder = 10;
-  d.visible = false;
-  scene.add(d);
-  dots.push(d);
-}
-
-export function showAim(points: THREE.Vector3[] | null, t: number) {
-  dots.forEach((d, i) => {
-    const p = points?.[i];
-    d.visible = !!p;
-    if (p) {
-      d.position.copy(p);
-      d.scale.setScalar(1 + Math.sin(t * 10 - i * 0.6) * 0.2);
-    }
-  });
-}
-
 // ---------------------------------------------------------------- particles
 
 const MAX_PARTS = 600;

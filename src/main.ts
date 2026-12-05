@@ -26,7 +26,6 @@ import {
   resize,
   setFlash,
   setRock,
-  showAim,
   toScreen,
   updateCamera,
   updateEffects,
@@ -37,7 +36,7 @@ import { BUILD_ID, latestBuild, reloadInto } from './update';
 // ---------------------------------------------------------------- tuning
 
 const GRAVITY = 20;
-const BALL_SPEED = 30;
+const BALL_SPEED = 48;
 const BALL_R = 0.28;
 const MEGA_R = 0.55;
 const FIRE_COOLDOWN = 0.28;
@@ -376,23 +375,6 @@ function solveAim(t: THREE.Vector3) {
     yaw: THREE.MathUtils.clamp(yaw, -0.9, 0.9),
     pitch: THREE.MathUtils.clamp(pitch, -0.3, 1.2),
   };
-}
-
-function trajectory(yaw: number, pitch: number, target: THREE.Vector3) {
-  const dir = dirFrom(yaw, pitch);
-  const start = GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN);
-  const vel = dir.multiplyScalar(BALL_SPEED);
-  const horiz = Math.hypot(target.x - start.x, target.z - start.z);
-  const tEnd = horiz / Math.max(1, Math.hypot(vel.x, vel.z));
-  const pts: THREE.Vector3[] = [];
-  const n = 20;
-  for (let i = 1; i <= n; i++) {
-    const t = (i / n) * tEnd;
-    const p = start.clone().addScaledVector(vel, t);
-    p.y -= 0.5 * GRAVITY * t * t;
-    pts.push(p);
-  }
-  return pts;
 }
 
 function rapidActive() {
@@ -930,7 +912,6 @@ function step(dt: number) {
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
 
-  showAim(phase === 'playing' && aim.active ? trajectory(gun.targetYaw, gun.targetPitch, aim.target) : null, time);
   updateEffects(dt, time);
   updateCamera(dt);
 }
