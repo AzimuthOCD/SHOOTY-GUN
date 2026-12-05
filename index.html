@@ -24,7 +24,7 @@
 
     <div id="hud" class="hidden">
       <div class="hud-left">
-        <div class="pill ammo-pill">
+        <div class="pill ammo-pill" role="group" aria-label="Ammo">
           <span class="pill-label">AMMO</span>
           <span id="ammo" class="pill-value">10</span>
         </div>
@@ -56,22 +56,24 @@
       </button>
     </div>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" aria-hidden="true"></div>
+    <div id="sr-live" class="sr-only" role="status" aria-live="polite"></div>
 
     <div id="title-screen" class="screen">
       <h1 class="logo"><span>SHOOTY</span><span>GUN!</span></h1>
       <p class="tagline">An Arizona Christmas</p>
       <button id="play-btn" class="big-btn green">PLAY</button>
       <div id="title-level" class="sub">LEVEL 1</div>
-      <button id="update-btn" class="update-btn" aria-label="Check for updates">
+      <button id="title-kid-btn" class="kid-pill">KID MODE: OFF</button>
+      <button id="update-btn" class="update-btn">
         <span class="update-label">UPDATE</span><span class="update-badge">NEW</span>
       </button>
       <div id="version" class="version"></div>
     </div>
 
     <div id="pause-screen" class="screen dim hidden">
-      <div class="card">
-        <h2>PAUSED</h2>
+      <div class="card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <h2 id="pause-title">PAUSED</h2>
         <button id="resume-btn" class="big-btn green">RESUME</button>
         <button id="restart-btn" class="big-btn orange">RESTART</button>
         <button id="sound-btn" class="big-btn blue">SOUND: ON</button>
@@ -82,11 +84,12 @@
     </div>
 
     <div id="gate-screen" class="screen dim hidden">
-      <div class="card gate-card">
-        <div class="gate-title">Grown-ups only</div>
-        <div class="gate-text">To turn off kid mode, solve:</div>
+      <div class="card gate-card" role="dialog" aria-modal="true" aria-labelledby="gate-title" aria-describedby="gate-text">
+        <div id="gate-title" class="gate-title">Grown-ups only</div>
+        <div id="gate-text" class="gate-text">To turn off kid mode, solve:</div>
         <div id="gate-problem" class="gate-problem">7 × 8 =</div>
         <div class="gate-row">
+          <label for="gate-input" class="sr-only">Answer</label>
           <input id="gate-input" class="gate-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" />
           <button id="gate-check" class="gate-check">Turn off</button>
         </div>
@@ -95,9 +98,9 @@
     </div>
 
     <div id="win-screen" class="screen dim hidden">
-      <div class="card">
-        <h2 class="win-title">NAILED IT!</h2>
-        <div id="stars" class="stars"><span>★</span><span>★</span><span>★</span></div>
+      <div class="card" role="dialog" aria-modal="true" aria-labelledby="win-title">
+        <h2 id="win-title" class="win-title">NAILED IT!</h2>
+        <div id="stars" class="stars" role="img" aria-label="3 stars"><span>★</span><span>★</span><span>★</span></div>
         <div class="reward"><span class="coin big"></span><span id="reward-amount">+10</span></div>
         <button id="next-btn" class="big-btn green">NEXT</button>
         <button id="replay-btn" class="big-btn plain">REPLAY</button>
@@ -105,8 +108,8 @@
     </div>
 
     <div id="lose-screen" class="screen dim hidden">
-      <div class="card">
-        <h2 class="lose-title">OUT OF AMMO!</h2>
+      <div class="card" role="dialog" aria-modal="true" aria-labelledby="lose-title">
+        <h2 id="lose-title" class="lose-title">OUT OF AMMO!</h2>
         <p id="lose-left" class="sub dark">3 blocks left</p>
         <button id="more-ammo-btn" class="big-btn orange">+5 AMMO <span class="coin"></span> 30</button>
         <button id="retry-btn" class="big-btn green">RETRY</button>

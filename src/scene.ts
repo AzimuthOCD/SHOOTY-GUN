@@ -83,7 +83,10 @@ export function resize() {
 new ResizeObserver(() => resize()).observe(canvasEl);
 
 let shake = 0;
+// Respect the device's Reduce Motion setting: no camera shake, lighter confetti.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 export function addShake(amount: number) {
+  if (reduceMotion.matches) return;
   shake = Math.max(shake, amount);
 }
 
@@ -768,7 +771,8 @@ export function burst(pos: THREE.Vector3, color: string, count: number, speed = 
 }
 
 export function confetti() {
-  for (let i = 0; i < 160 && parts.length < MAX_PARTS; i++) {
+  const count = reduceMotion.matches ? 40 : 160;
+  for (let i = 0; i < count && parts.length < MAX_PARTS; i++) {
     const life = 2 + Math.random() * 1.5;
     parts.push({
       p: new THREE.Vector3((Math.random() - 0.5) * 16, 14 + Math.random() * 6, ROCK_Z + 4 + Math.random() * 6),

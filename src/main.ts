@@ -663,15 +663,26 @@ function updateHud() {
   boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
     const id = btn.dataset.booster as BoosterId;
     const count = saveData.boosters[id];
-    btn.querySelector('.b-count')!.textContent = kid ? '∞' : count > 0 ? String(count) : `${BOOSTER_PRICE}`;
+    const badge = btn.querySelector('.b-count')!;
+    if (kid) badge.textContent = '∞';
+    else if (count > 0) badge.textContent = String(count);
+    else badge.innerHTML = `<span class="coin"></span>${BOOSTER_PRICE}`;
+    btn.setAttribute(
+      'aria-label',
+      `${BOOSTER_NAME[id]}, ${kid ? 'unlimited' : count > 0 ? `${count} left` : `costs ${BOOSTER_PRICE} coins`}`,
+    );
     btn.classList.toggle('empty', !kid && count <= 0);
     btn.classList.toggle('active', pendingBooster === id || (id === 'rapid' && rapid));
   });
 }
 
 let toastTimer = 0;
+const srLive = $('sr-live');
 function toast(text: string) {
   toastEl.textContent = text;
+  // Screen readers hear it through a separate live region (the toast itself animates away).
+  srLive.textContent = '';
+  requestAnimationFrame(() => (srLive.textContent = text.toLowerCase()));
   toastEl.classList.remove('hidden');
   toastEl.style.animation = 'none';
   void toastEl.offsetWidth;
@@ -682,7 +693,29 @@ function toast(text: string) {
 
 function show(el: HTMLElement, on: boolean) {
   el.classList.toggle('hidden', !on);
+  syncModal();
 }
+
+// While a menu card is open, everything behind it is inert: no taps, no Tab, and
+// screen readers stay inside the card. Topmost first.
+function syncModal() {
+  const dialogs = ['gate-screen', 'pause-screen', 'win-screen', 'lose-screen'].map((id) => $(id));
+  const top = dialogs.find((d) => !d.classList.contains('hidden'));
+  const layers = [canvas as HTMLElement, $('hud'), $('boosters'), $('title-screen'), ...dialogs];
+  for (const el of layers) el.inert = !!top && el !== top;
+  if (top && !top.contains(document.activeElement)) {
+    // On the kid gate, start on the big green button, never the answer box (no surprise keyboard).
+    const first = top === $('gate-screen') ? $('gate-exit') : top.querySelector<HTMLElement>('button:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }
+}
+
+const BOOSTER_NAME: Record<BoosterId, string> = {
+  triple: 'TRIPLE SHOT',
+  mega: 'MEGA BALL',
+  bomb: 'BOMB BALL',
+  rapid: 'RAPID FIRE',
+};
 
 const BOOSTER_TINT: Record<BoosterId, string> = {
   triple: '#3ee07c',
@@ -720,6 +753,8 @@ boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
     } else {
       pendingBooster = pendingBooster === id ? null : id;
       gun.tint = pendingBooster ? BOOSTER_TINT[id] : null;
+      // Phones show icons only, so say what you just picked.
+      if (pendingBooster) toast(`${BOOSTER_NAME[id]}!`);
     }
     updateHud();
   });
@@ -874,6 +909,7 @@ let gateAnswer = 0;
 
 function refreshKidMode() {
   kidBtn.textContent = `KID MODE: ${saveData.kidMode ? 'ON' : 'OFF'}`;
+  $('title-kid-btn').textContent = kidBtn.textContent;
   show($('kid-badge'), saveData.kidMode);
   updateHud();
 }
@@ -893,7 +929,7 @@ function closeGate() {
   show(gateScreen, false);
 }
 
-onButton('kid-btn', () => {
+function toggleKidMode() {
   if (saveData.kidMode) {
     openGate();
     return;
@@ -903,7 +939,9 @@ onButton('kid-btn', () => {
   ammo = Math.max(ammo, startAmmo);
   save(saveData);
   refreshKidMode();
-});
+}
+onButton('kid-btn', toggleKidMode);
+onButton('title-kid-btn', toggleKidMode);
 
 function checkGate() {
   if (Number(gateInput.value.trim()) === gateAnswer) {
@@ -924,9 +962,18 @@ $('gate-check').addEventListener('click', checkGate);
 gateInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') checkGate();
 });
-onButton('gate-exit', () => {
+function exitGate() {
   closeGate();
   resume();
+}
+onButton('gate-exit', exitGate);
+
+// Escape: leave the kid gate, close the pause menu, or pause the game.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!gateScreen.classList.contains('hidden')) exitGate();
+  else if (phase === 'paused') resume();
+  else if (phase === 'playing') pause();
 });
 
 refreshKidMode();
@@ -948,6 +995,7 @@ function win() {
   $('stars')
     .querySelectorAll('span')
     .forEach((s, i) => s.classList.toggle('on', i < stars));
+  $('stars').setAttribute('aria-label', `${stars} star${stars === 1 ? '' : 's'}`);
   show(winScreen, true);
   updateHud();
 }
@@ -957,7 +1005,12 @@ function lose() {
   sfx.lose();
   const left = blocks.filter((b) => !b.dead).length;
   $('lose-left').textContent = `${left} block${left === 1 ? '' : 's'} left`;
-  moreAmmoBtn.disabled = saveData.coins < AMMO_PRICE;
+  const canBuy = saveData.coins >= AMMO_PRICE;
+  moreAmmoBtn.disabled = !canBuy;
+  moreAmmoBtn.innerHTML = canBuy
+    ? `+5 AMMO <span class="coin"></span> ${AMMO_PRICE}`
+    : `NEED <span class="coin"></span> ${AMMO_PRICE}`;
+  moreAmmoBtn.setAttribute('aria-label', canBuy ? `Buy 5 ammo for ${AMMO_PRICE} coins` : `Need ${AMMO_PRICE} coins for more ammo`);
   save(saveData);
   show(loseScreen, true);
 }
