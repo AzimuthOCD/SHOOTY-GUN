@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import * as tex from './textures';
 
 // World units: 1 unit = 1 block. y is up, the tower sits down the -z axis.
-export const ROCK_Z = -9.5;
+export const ROCK_Z = -6.8;
 export const ROCK_TOP = 3;
 export const GUN_PIVOT = new THREE.Vector3(0, 2.15, 3.3);
 export const GUN_SCALE = 0.8;
@@ -74,7 +74,7 @@ export function resize() {
   const rad = THREE.MathUtils.degToRad;
   const vForWidth = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(MIN_H_FOV) / 2) / aspect));
   // Very wide screens (phones on their side) get a little extra height for the HUD.
-  const minV = aspect > 1.9 ? MIN_V_FOV + 6 : MIN_V_FOV;
+  const minV = aspect > 1.9 ? MIN_V_FOV + 1 : MIN_V_FOV;
   camera.fov = Math.min(88, Math.max(minV, vForWidth));
   camera.updateProjectionMatrix();
 }
@@ -894,8 +894,8 @@ export function render() {
 // ---------------------------------------------------------------- Texas star
 
 export const STAR_ARMS = 5;
-export const STAR_ARM_LEN = 2.3;
-export const PLATE_R = 0.48;
+export const STAR_ARM_LEN = 2.7;
+export const PLATE_R = 0.6;
 
 /** The spinning star frame, painted gold. Built in its own local space,
  *  centred on the axle, lying in the x/y plane facing the camera. */

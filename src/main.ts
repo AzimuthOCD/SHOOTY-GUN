@@ -267,7 +267,7 @@ function zQuat(angle: number) {
 }
 
 function buildStar() {
-  const axle = new THREE.Vector3(0, ROCK_TOP + 3.3, ROCK_Z);
+  const axle = new THREE.Vector3(0, ROCK_TOP + 3.6, ROCK_Z);
   const anchor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(axle.x, axle.y, axle.z));
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic().setTranslation(axle.x, axle.y, axle.z).setAngularDamping(0.2).setCanSleep(false),
@@ -278,12 +278,12 @@ function buildStar() {
       RAPIER.ColliderDesc.cuboid(STAR_ARM_LEN / 2, 0.11, 0.08)
         .setTranslation((Math.cos(a) * STAR_ARM_LEN) / 2, (Math.sin(a) * STAR_ARM_LEN) / 2, 0)
         .setRotation(zQuat(a))
-        .setDensity(0.6)
+        .setDensity(4)
         .setCollisionGroups(STAR_GROUP),
       body,
     );
   }
-  world.createCollider(RAPIER.ColliderDesc.ball(0.35).setDensity(0.6).setCollisionGroups(STAR_GROUP), body);
+  world.createCollider(RAPIER.ColliderDesc.ball(0.35).setDensity(4).setCollisionGroups(STAR_GROUP), body);
   world.createImpulseJoint(
     RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
     anchor,
@@ -305,7 +305,7 @@ function buildStar() {
     const col = world.createCollider(
       RAPIER.ColliderDesc.cylinder(0.06, PLATE_R)
         .setRotation(faceCamera)
-        .setDensity(6)
+        .setDensity(4)
         .setFriction(0.5)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
         .setCollisionGroups(STAR_GROUP),
