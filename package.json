@@ -9,10 +9,11 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
-    "matter-js": "^0.20.0"
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/matter-js": "^0.20.2",
+    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }

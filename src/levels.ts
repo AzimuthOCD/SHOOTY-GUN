@@ -1,36 +1,44 @@
-// Level layouts are drawn as ASCII, top row first. The bottom row sits on the rock.
-//   C crate    S stone (heavy)    G glass (shatters)    B barrel (rolls)
-//   T TNT      = plank (a run of = becomes one plank)   . empty
+// Level layouts are drawn as the FRONT view in ASCII, top row first.
+// Every character is extruded backward `depth` blocks, so a 5x3 front with
+// depth 2 is a 5 wide, 3 tall, 2 deep tower. The bottom row sits on the rock.
+//   C crate    S stone (heavy)    G glass (shatters)    B barrel (upright drum)
+//   T TNT      = plank (a run of = becomes one slab across the full depth)
+//   . empty
 // A row made only of '=' and '.' is a thin plank row.
 
 export interface LevelDef {
   ammo: number;
+  depth: number;
   rows: string[];
 }
 
 export const LEVELS: LevelDef[] = [
-  { ammo: 10, rows: ['..C..', '.CCC.', 'CCCCC'] },
-  { ammo: 9, rows: ['C.C.C', '=====', 'C.C.C', '=====', 'C.C.C'] },
-  { ammo: 12, rows: ['.GGG.', '.GCG.', '=====', 'CC.CC', 'CC.CC'] },
-  { ammo: 12, rows: ['..B..', '.BBB.', '=====', 'C.C.C', 'CCCCC'] },
-  { ammo: 11, rows: ['.CCC.', '.CTC.', '.CCC.', 'CCCCC'] },
-  { ammo: 12, rows: ['..S..', '.SCS.', '=====', 'S.C.S', 'SCCCS'] },
+  { ammo: 10, depth: 1, rows: ['..C..', '.CCC.', 'CCCCC'] },
+  { ammo: 10, depth: 2, rows: ['.CCC.', 'CCCCC'] },
+  { ammo: 11, depth: 2, rows: ['C.C.C', '=====', 'C.C.C', '=====', 'C.C.C'] },
+  { ammo: 12, depth: 2, rows: ['.GGG.', '.GCG.', '=====', 'CC.CC', 'CC.CC'] },
+  { ammo: 12, depth: 2, rows: ['..B..', '.BBB.', '=====', 'C.C.C', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['.CCC.', '.CTC.', '.CCC.', 'CCCCC'] },
+  { ammo: 14, depth: 2, rows: ['..S..', '.SCS.', '=====', 'S.C.S', 'SCCCS'] },
   {
-    ammo: 15,
+    ammo: 16,
+    depth: 2,
     rows: ['...C...', '..CGC..', '..CTC..', '.=====.', '.C.C.C.', '.CCCCC.', 'CCCCCCC'],
   },
-  { ammo: 14, rows: ['B.....B', 'C..T..C', 'C.CCC.C', '=======', 'G.G.G.G', 'GCGCGCG'] },
-  { ammo: 16, rows: ['...S...', '..SSS..', '.CCCCC.', '=======', '.C.T.C.', 'CCCCCCC', 'SSSSSSS'] },
+  { ammo: 16, depth: 2, rows: ['B.....B', 'C..T..C', 'C.CCC.C', '=======', 'G.G.G.G', 'GCGCGCG'] },
   {
     ammo: 18,
-    rows: ['.B.B.B.B.', '=========', '.C.C.C.C.', '.CGCGCGC.', '=========', 'C.C.T.C.C', 'CCCCCCCCC'],
-  },
-  {
-    ammo: 18,
-    rows: ['G...G...G', 'C...C...C', 'C.=====.C', 'C.C.T.C.C', '=========', 'SCCCSCCCS', 'SSSSSSSSS'],
+    depth: 3,
+    rows: ['...S...', '..SSS..', '.CCCCC.', '=======', '.C.T.C.', 'CCCCCCC'],
   },
   {
     ammo: 20,
+    depth: 2,
+    rows: ['.B.B.B.B.', '=========', '.C.C.C.C.', '.CGCGCGC.', '=========', 'C.C.T.C.C', 'CCCCCCCCC'],
+  },
+  {
+    ammo: 22,
+    depth: 2,
     rows: [
       '....T....',
       '...CCC...',
@@ -60,7 +68,8 @@ function mulberry32(seed: number) {
 function generateLevel(index: number): LevelDef {
   const rnd = mulberry32(index * 9973 + 17);
   const cols = 5 + Math.floor(rnd() * 3) * 2; // 5, 7 or 9
-  const height = 5 + Math.floor(rnd() * 4); // 5..8
+  const height = 4 + Math.floor(rnd() * 4); // 4..7
+  const depth = rnd() < 0.3 ? 3 : 2;
   const rows: string[] = [];
   const pick = (): string => {
     const r = rnd();
@@ -71,8 +80,7 @@ function generateLevel(index: number): LevelDef {
     return 'T';
   };
   for (let y = 0; y < height; y++) {
-    const fromTop = y;
-    if (fromTop > 0 && fromTop < height - 1 && rnd() < 0.25) {
+    if (y > 0 && y < height - 1 && rnd() < 0.25) {
       rows.push('='.repeat(cols));
       continue;
     }
@@ -85,8 +93,8 @@ function generateLevel(index: number): LevelDef {
     }
     rows.push(row);
   }
-  const blocks = rows.join('').replace(/[.=]/g, '').length;
-  return { ammo: Math.ceil(blocks * 0.55) + 6, rows };
+  const front = rows.join('').replace(/[.=]/g, '').length;
+  return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
 }
 
 export function getLevel(index: number): LevelDef {

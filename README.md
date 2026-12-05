@@ -1,8 +1,12 @@
 # SHOOTY GUN!
 
-A physics knockdown game for the web, built for iPad. Tap where you want the
-ball to land, the gun works out the arc, and you knock every block off the
-floating rock before you run out of ammo.
+A 3D physics knockdown game for the web, built for iPad. You stand behind a
+googly-eyed blaster, tap where you want the ball to land, the gun works out
+the arc, and you knock every block off the floating rock before you run out
+of ammo.
+
+Built with [Three.js](https://threejs.org) for rendering and
+[Rapier](https://rapier.rs) for physics.
 
 ## Play
 
@@ -31,7 +35,7 @@ Share > Add to Home Screen for a full screen, app-like version.
 | Plank  | Long, thin shelf                 |
 | Stone  | Heavy, hard to shift             |
 | Glass  | Shatters on any decent hit       |
-| Barrel | Round, rolls off                 |
+| Drum   | Upright cylinder, tips and rolls |
 | TNT    | Explodes when hit, chains        |
 
 ### Boosters
@@ -47,22 +51,24 @@ You start with 2 of each. When one runs out, tap it to buy another for 40 coins.
 
 ## Code map
 
-- `src/main.ts`: game loop, physics (Matter.js), input, boosters, screens
-- `src/render.ts`: all canvas drawing (backdrop, gun, blocks, particles)
+- `src/main.ts`: game loop, physics (Rapier), aiming, boosters, screens
+- `src/scene.ts`: the 3D scene: camera, lights, desert, floating rock, gun model, effects
+- `src/textures.ts`: block, sand and sky textures painted on canvases at startup
 - `src/levels.ts`: ASCII level layouts plus an endless generator after level 12
 - `src/audio.ts`: synthesized sound effects (no audio files)
 - `src/storage.ts`: progress saved to localStorage
 
 ### Adding a level
 
-Levels are ASCII, top row first, bottom row sits on the rock:
+Levels are the tower's front view in ASCII, top row first, bottom row on the
+rock. `depth` extrudes every block backward, so depth 2 makes it two deep:
 
 ```
-C crate   S stone   G glass   B barrel   T TNT   = plank   . empty
+C crate   S stone   G glass   B drum   T TNT   = plank   . empty
 ```
 
 ```ts
-{ ammo: 10, rows: ['..C..', '.CCC.', 'CCCCC'] }
+{ ammo: 10, depth: 2, rows: ['..C..', '.CCC.', 'CCCCC'] }
 ```
 
 ### Console helpers
@@ -70,6 +76,7 @@ C crate   S stone   G glass   B barrel   T TNT   = plank   . empty
 ```js
 shootyGun.level(7)   // jump to a level
 shootyGun.coins(500) // set coins
+shootyGun.shootAt(0, 5, -13.5) // fire at a world point
 ```
 
 ## Deploy
