@@ -50,16 +50,37 @@ scene.fog = new THREE.Fog('#c8608a', 70, 190);
 
 export const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
 
+const canvasEl = renderer.domElement;
+
+/** The canvas's real on-screen size. On iPhone Safari this differs from
+ *  window.innerWidth/innerHeight as the toolbars slide in and out. */
+export function viewSize() {
+  const r = canvasEl.getBoundingClientRect();
+  return { left: r.left, top: r.top, w: Math.max(1, r.width), h: Math.max(1, r.height) };
+}
+
+// The view must always be at least this wide (horizontal angle) and this tall
+// (vertical angle) so the whole tower and the gun fit on any screen shape.
+const MIN_H_FOV = 46;
+const MIN_V_FOV = 50;
+
 export function resize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const { w, h } = viewSize();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h, false);
   const aspect = w / h;
   camera.aspect = aspect;
-  // Portrait screens are narrow, so widen the view to keep the whole tower in shot.
-  camera.fov = aspect >= 1.2 ? 50 : aspect >= 0.9 ? 56 : 66;
+  // Narrow screens (phones held upright) need a taller view to stay wide enough.
+  const rad = THREE.MathUtils.degToRad;
+  const vForWidth = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(MIN_H_FOV) / 2) / aspect));
+  // Very wide screens (phones on their side) get a little extra height for the HUD.
+  const minV = aspect > 1.9 ? MIN_V_FOV + 6 : MIN_V_FOV;
+  camera.fov = Math.min(88, Math.max(minV, vForWidth));
   camera.updateProjectionMatrix();
 }
+
+// Catch every size change, including Safari's toolbars showing and hiding.
+new ResizeObserver(() => resize()).observe(canvasEl);
 
 let shake = 0;
 export function addShake(amount: number) {
@@ -849,7 +870,8 @@ const towerPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -ROCK_Z);
 
 /** Finds what the player tapped: a block face if any, otherwise a point level with the tower. */
 export function pick(clientX: number, clientY: number, targets: THREE.Object3D[]): THREE.Vector3 {
-  ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
+  const v = viewSize();
+  ndc.set(((clientX - v.left) / v.w) * 2 - 1, -((clientY - v.top) / v.h) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects([...targets, ...rock.children], false);
   if (hits.length) return hits[0].point.clone();
@@ -861,7 +883,8 @@ export function pick(clientX: number, clientY: number, targets: THREE.Object3D[]
 /** Projects a world point to screen pixels, for floating "+1" labels. */
 export function toScreen(p: THREE.Vector3) {
   const v = p.clone().project(camera);
-  return { x: ((v.x + 1) / 2) * window.innerWidth, y: ((1 - v.y) / 2) * window.innerHeight, behind: v.z > 1 };
+  const s = viewSize();
+  return { x: s.left + ((v.x + 1) / 2) * s.w, y: s.top + ((1 - v.y) / 2) * s.h, behind: v.z > 1 };
 }
 
 export function render() {

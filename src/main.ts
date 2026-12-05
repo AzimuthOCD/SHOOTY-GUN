@@ -462,7 +462,7 @@ function setAimFromPointer(e: PointerEvent) {
   const s = solveAim(aim.target);
   gun.targetYaw = s.yaw;
   gun.targetPitch = s.pitch;
-  gun.look.set((e.clientX / window.innerWidth) * 2 - 1, -((e.clientY / window.innerHeight) * 2 - 1));
+  gun.look.set((e.clientX / canvas.clientWidth) * 2 - 1, -((e.clientY / canvas.clientHeight) * 2 - 1));
 }
 
 canvas.addEventListener('pointerdown', (e) => {
