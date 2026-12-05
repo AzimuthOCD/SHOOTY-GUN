@@ -32,6 +32,7 @@ import {
   updateEffects,
 } from './scene';
 import { type BoosterId, load, save } from './storage';
+import { BUILD_ID, latestBuild, reloadInto } from './update';
 
 // ---------------------------------------------------------------- tuning
 
@@ -725,7 +726,57 @@ soundBtn.textContent = `SOUND: ${saveData.sound ? 'ON' : 'OFF'}`;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
+  else void checkForUpdate();
 });
+
+// ---------------------------------------------------------------- updates
+
+const updateBtn = $('update-btn');
+const updateLabel = updateBtn.querySelector('.update-label')!;
+const pauseUpdateBtn = $('pause-update-btn');
+$('version').textContent = `v ${BUILD_ID}`;
+let newBuild: string | null = null;
+
+/** Quietly checks for a newer build and lights up the update buttons if there is one. */
+async function checkForUpdate() {
+  const latest = await latestBuild();
+  newBuild = latest && latest !== BUILD_ID ? latest : null;
+  updateBtn.classList.toggle('has-update', !!newBuild);
+  pauseUpdateBtn.classList.toggle('has-update', !!newBuild);
+  pauseUpdateBtn.textContent = newBuild ? 'UPDATE NOW' : 'UPDATE';
+  return latest;
+}
+
+let updateResetTimer = 0;
+async function onUpdateTap(label: Element) {
+  const original = label === updateLabel ? 'UPDATE' : label.textContent ?? 'UPDATE';
+  label.textContent = 'CHECKING...';
+  const latest = await checkForUpdate();
+  clearTimeout(updateResetTimer);
+  if (newBuild) {
+    label.textContent = 'UPDATING...';
+    save(saveData);
+    reloadInto(newBuild);
+    return;
+  }
+  label.textContent = latest ? 'UP TO DATE' : 'OFFLINE';
+  updateResetTimer = window.setTimeout(() => {
+    label.textContent = original === 'CHECKING...' ? 'UPDATE' : original;
+  }, 1800);
+}
+
+updateBtn.addEventListener('click', () => {
+  unlockAudio();
+  sfx.click();
+  void onUpdateTap(updateLabel);
+});
+pauseUpdateBtn.addEventListener('click', () => {
+  sfx.click();
+  void onUpdateTap(pauseUpdateBtn);
+});
+
+void checkForUpdate();
+setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
 function win() {
   phase = 'won';

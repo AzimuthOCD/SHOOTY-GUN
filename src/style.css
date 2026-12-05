@@ -488,3 +488,56 @@ body {
     opacity: 0;
   }
 }
+
+/* ---------- Update button ---------- */
+.update-btn {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 16px);
+  right: calc(env(safe-area-inset-right) + 16px);
+  font-family: inherit;
+  font-size: 22px;
+  padding: 10px 20px;
+  border-radius: 18px;
+  border: 4px solid #3b1f4f;
+  background: #fff7e8;
+  color: #3b1f4f;
+  box-shadow: 0 5px 0 #3b1f4f;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.update-btn:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #3b1f4f;
+}
+.update-badge {
+  display: none;
+  font-size: 14px;
+  background: #e5383b;
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.update-btn.has-update {
+  background: linear-gradient(#7dff9e, #22c55e);
+  color: #fff;
+  -webkit-text-stroke: 1.5px #3b1f4f;
+  paint-order: stroke fill;
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+.update-btn.has-update .update-badge {
+  display: inline-block;
+  -webkit-text-stroke: 0;
+}
+.update-big.has-update {
+  background: linear-gradient(#7dff9e, #22c55e);
+}
+.version {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  left: calc(env(safe-area-inset-left) + 14px);
+  font-size: 14px;
+  opacity: 0.7;
+  -webkit-text-stroke: 0;
+}

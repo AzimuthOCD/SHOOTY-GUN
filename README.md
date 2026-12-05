@@ -17,8 +17,16 @@ npm run dev      # opens on your LAN too, so you can load it on the iPad
 npm run build    # production build in dist/
 ```
 
-On the iPad, open the dev URL (or the GitHub Pages URL) in Safari, then
+On the iPad, open https://azimuthocd.github.io/SHOOTY-GUN/ in Safari, then
 Share > Add to Home Screen for a full screen, app-like version.
+
+### Updates
+
+Home-screen web apps can hang on to an old copy. The title screen has an
+**UPDATE** button (also in the pause menu) that checks `version.json` for a
+newer build and reloads into it. It turns green with a NEW badge on its own
+when a newer build is published. The build id is shown in the bottom-left of
+the title screen.
 
 ## How it plays
 
