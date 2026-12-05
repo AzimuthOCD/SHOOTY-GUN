@@ -22,7 +22,7 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   plank: '#d98b45',
 };
 
-// Ornament colours: classic red, gold, green, silver and turquoise
+// Festive colours for the win confetti
 export const BALL_COLORS = ['#e5383b', '#ffc21a', '#1fbf63', '#d9dde8', '#2ec4c4'];
 
 const INK = new THREE.Color('#3b1f4f');
@@ -553,12 +553,6 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
   return mesh;
 }
 
-/** Briefly lights a block up white when a ball hits it. */
-export function setFlash(mesh: THREE.Mesh, amount: number) {
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const m of mats) (m as THREE.MeshToonMaterial).emissive?.setScalar(amount * 0.6);
-}
-
 export function disposeMesh(mesh: THREE.Object3D) {
   scene.remove(mesh);
   mesh.traverse((o) => {
@@ -578,42 +572,29 @@ export function disposeMesh(mesh: THREE.Object3D) {
 
 // ---------------------------------------------------------------- balls
 
-const ballGeo = new THREE.SphereGeometry(1, 24, 18);
-const ballMats = new Map<string, THREE.Material>();
-const bombMat = toon({ color: '#2a2233' });
+const ballGeo = new THREE.SphereGeometry(1, 28, 20);
+// Grey iron cannonballs. The bomb booster's ball is darker and has a lit fuse.
+const ironMat = new THREE.MeshStandardMaterial({ color: '#9aa0ab', metalness: 0.35, roughness: 0.4 });
+ironMat.userData.shared = true;
+const bombMat = new THREE.MeshStandardMaterial({ color: '#2b2d33', metalness: 0.4, roughness: 0.55 });
 bombMat.userData.shared = true;
-const capMat = toon({ color: '#e0b030' });
-capMat.userData.shared = true;
-const capGeo = new THREE.CylinderGeometry(0.28, 0.32, 0.3, 12);
-const hookGeo = new THREE.TorusGeometry(0.14, 0.04, 6, 12);
-const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 });
-shineMat.userData.shared = true;
-const shineGeo = new THREE.SphereGeometry(0.2, 8, 6);
-export function makeBallMesh(r: number, color: string, bomb: boolean) {
-  let mat = ballMats.get(color);
-  if (!mat) {
-    mat = new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.25 });
-    mat.userData.shared = true;
-    ballMats.set(color, mat);
-  }
-  const mesh = new THREE.Mesh(ballGeo, bomb ? bombMat : mat);
+const fuseGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.4, 8);
+const fuseMat = toon({ color: '#c9a66b' });
+fuseMat.userData.shared = true;
+const sparkGeo = new THREE.SphereGeometry(0.2, 8, 8);
+const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffd23f' });
+sparkMat.userData.shared = true;
+
+export function makeBallMesh(r: number, bomb: boolean) {
+  const mesh = new THREE.Mesh(ballGeo, bomb ? bombMat : ironMat);
   mesh.scale.setScalar(r);
   mesh.castShadow = true;
-  // Ornament cap and hook
-  const cap = new THREE.Mesh(capGeo, capMat);
-  cap.position.y = 1.0;
-  const hook = new THREE.Mesh(hookGeo, capMat);
-  hook.position.y = 1.22;
-  const shine = new THREE.Mesh(shineGeo, shineMat);
-  shine.position.set(-0.4, 0.45, 0.6);
-  mesh.add(cap, hook, shine);
   if (bomb) {
-    const fuse = new THREE.Mesh(
-      new THREE.SphereGeometry(0.25, 8, 8),
-      new THREE.MeshBasicMaterial({ color: '#ffd23f' }),
-    );
-    fuse.position.y = 1.45;
-    mesh.add(fuse);
+    const fuse = new THREE.Mesh(fuseGeo, fuseMat);
+    fuse.position.y = 1.1;
+    const spark = new THREE.Mesh(sparkGeo, sparkMat);
+    spark.position.y = 1.35;
+    mesh.add(fuse, spark);
   }
   scene.add(mesh);
   return mesh;

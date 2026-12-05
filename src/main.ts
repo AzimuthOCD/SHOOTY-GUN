@@ -4,7 +4,6 @@ import './style.css';
 import { sfx, setSoundEnabled, unlockAudio } from './audio';
 import { getLevel } from './levels';
 import {
-  BALL_COLORS,
   BARREL_LEN,
   BLOCK_COLORS,
   GUN_PIVOT,
@@ -24,7 +23,6 @@ import {
   poseGun,
   render,
   resize,
-  setFlash,
   setRock,
   updateCamera,
   updateEffects,
@@ -69,7 +67,6 @@ interface Block {
   body: RAPIER.RigidBody;
   mesh: THREE.Mesh;
   kind: BlockKind;
-  flash: number;
   dead: boolean;
   prevSpeed: number;
 }
@@ -154,7 +151,7 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
-  const b: Block = { body, mesh, kind, flash: 0, dead: false, prevSpeed: 0 };
+  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0 };
   blocks.push(b);
   blockByCollider.set(collider.handle, b);
 }
@@ -319,7 +316,6 @@ function handleCollisions() {
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock) {
           sfx.hit(impact / 10);
-          otherBlock.flash = 1;
         }
       }
       if (block && !block.dead) {
@@ -398,10 +394,9 @@ function fire() {
         .setCollisionGroups((0x0002 << 16) | 0xfffd), // balls never hit each other
       body,
     );
-    const color = BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)];
     const ball: Ball = {
       body,
-      mesh: makeBallMesh(r, color, bomb),
+      mesh: makeBallMesh(r, bomb),
       r,
       bomb,
       age: 0,
@@ -881,10 +876,6 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    if (b.flash > 0) {
-      b.flash = Math.max(0, b.flash - dt * 5);
-      setFlash(b.mesh, b.flash);
-    }
   }
   for (const b of balls) {
     const t = b.body.translation();
