@@ -56,7 +56,7 @@ interface Props {
 const PROPS: Record<BlockKind, Props> = {
   crate: { density: 1, friction: 0.5, restitution: 0.05 },
   plank: { density: 0.8, friction: 0.6, restitution: 0.02 },
-  stone: { density: 2.6, friction: 0.6, restitution: 0.02 },
+  stone: { density: 1.8, friction: 0.6, restitution: 0.02 },
   glass: { density: 0.6, friction: 0.35, restitution: 0.1 },
   barrel: { density: 0.9, friction: 0.45, restitution: 0.1 },
   tnt: { density: 1, friction: 0.5, restitution: 0.05 },
@@ -214,9 +214,10 @@ function buildLevel(index: number) {
     floor += rowH + 0.01;
   }
 
-  ammo = def.ammo;
-  startAmmo = def.ammo;
   totalBlocks = blocks.length;
+  // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion.
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + 4));
+  startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
   rapidUntil = 0;

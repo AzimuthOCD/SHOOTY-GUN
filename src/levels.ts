@@ -28,7 +28,7 @@ export const LEVELS: LevelDef[] = [
   { ammo: 16, depth: 2, rows: ['B.....B', 'C..T..C', 'C.CCC.C', '=======', 'G.G.G.G', 'GCGCGCG'] },
   {
     ammo: 18,
-    depth: 3,
+    depth: 2,
     rows: ['...S...', '..SSS..', '.CCCCC.', '=======', '.C.T.C.', 'CCCCCCC'],
   },
   {
