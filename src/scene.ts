@@ -189,18 +189,9 @@ function santaHat(r: number) {
   return g;
 }
 
-// Tumbleweeds: an icosahedron ball with a scribble of twig edges around it.
-const twigMat = new THREE.LineBasicMaterial({ color: '#8a5a32', transparent: true, opacity: 0.55 });
+// Smooth toon snowball (used for the desert snowman).
 function tumbleweed(r: number, color: string) {
-  const g = new THREE.Group();
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), toon({ color }));
-  const twigs = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(r * 1.08, 2)), twigMat);
-  twigs.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-  const twigs2 = new THREE.LineSegments(twigs.geometry, twigMat);
-  twigs2.scale.setScalar(0.96);
-  twigs2.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-  g.add(core, twigs, twigs2);
-  return g;
+  return new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), toon({ color }));
 }
 
 /** A desert snowman: three white-painted tumbleweeds in a cowboy hat. */
@@ -249,32 +240,31 @@ function tumbleweedSnowman(x: number, z: number, rotY: number) {
   scene.add(g);
 }
 
-/** A Christmas tree stacked from white tumbleweeds, wrapped in lights, star on top. */
+/** A cartoon Christmas tree: smooth stacked tiers, wrapped in lights, star on top. */
+const treeGreen = toon({ color: '#2f9e5b' });
+const treeDark = toon({ color: '#237a46' });
 function tumbleweedTree(x: number, z: number, scale: number) {
   const g = new THREE.Group();
-  const layers = [
-    { y: 0.9, r: 2.6, n: 9, s: 0.9 },
-    { y: 2.4, r: 1.9, n: 7, s: 0.8 },
-    { y: 3.8, r: 1.2, n: 5, s: 0.7 },
-    { y: 5.0, r: 0.5, n: 3, s: 0.6 },
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 1.2, 10), toon({ color: '#7a4a2a' }));
+  trunk.position.y = 0.6;
+  g.add(trunk);
+  const tiers = [
+    { y: 1.1, r: 3.0, h: 2.6 },
+    { y: 2.6, r: 2.3, h: 2.3 },
+    { y: 3.9, r: 1.6, h: 2.0 },
   ];
-  for (const L of layers) {
-    for (let i = 0; i < L.n; i++) {
-      const a = (i / L.n) * Math.PI * 2;
-      const t = tumbleweed(L.s, '#f5f2ec');
-      t.position.set(Math.cos(a) * L.r, L.y, Math.sin(a) * L.r);
-      g.add(t);
-    }
-  }
-  const core = tumbleweed(1.4, '#f5f2ec');
-  core.position.y = 2.2;
-  g.add(core);
+  tiers.forEach((t, i) => {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 18), i % 2 ? treeDark : treeGreen);
+    cone.position.y = t.y + t.h / 2;
+    g.add(cone);
+  });
   // Lights spiralling up the outside
-  for (let i = 0; i < 46; i++) {
-    const k = i / 45;
-    const a = k * Math.PI * 9;
-    const r = 3.2 * (1 - k) + 0.5;
-    bulb(g, Math.cos(a) * r, 0.6 + k * 5.2, Math.sin(a) * r, 1.8);
+  for (let i = 0; i < 36; i++) {
+    const k = i / 35;
+    const a = k * Math.PI * 7;
+    const y = 1.3 + k * 4.4;
+    const r = 2.8 * (1 - (y - 1.1) / 4.9) + 0.25;
+    bulb(g, Math.cos(a) * r, y, Math.sin(a) * r, 1.8);
   }
   const star = new THREE.Mesh(starGeometry(0.75, 0.32), new THREE.MeshBasicMaterial({ color: '#ffd23f' }));
   star.position.y = 6.3;
