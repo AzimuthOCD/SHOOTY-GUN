@@ -28,6 +28,7 @@
           <span class="pill-label">AMMO</span>
           <span id="ammo" class="pill-value">10</span>
         </div>
+        <div id="kid-badge" class="kid-badge hidden">KID MODE</div>
       </div>
       <div class="hud-center">
         <div id="level-label" class="level-label">LEVEL 1</div>
@@ -74,8 +75,22 @@
         <button id="resume-btn" class="big-btn green">RESUME</button>
         <button id="restart-btn" class="big-btn orange">RESTART</button>
         <button id="sound-btn" class="big-btn blue">SOUND: ON</button>
+        <button id="kid-btn" class="big-btn pink">KID MODE: OFF</button>
         <button id="pause-update-btn" class="big-btn blue update-big">UPDATE</button>
         <button id="home-btn" class="big-btn plain">HOME</button>
+      </div>
+    </div>
+
+    <div id="gate-screen" class="screen dim hidden">
+      <div class="card gate-card">
+        <div class="gate-title">Grown-ups only</div>
+        <div class="gate-text">To turn off kid mode, solve:</div>
+        <div id="gate-problem" class="gate-problem">7 × 8 =</div>
+        <div class="gate-row">
+          <input id="gate-input" class="gate-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" />
+          <button id="gate-check" class="gate-check">Turn off</button>
+        </div>
+        <button id="gate-exit" class="big-btn green gate-exit">BACK TO GAME</button>
       </div>
     </div>
 

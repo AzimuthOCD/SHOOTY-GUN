@@ -485,7 +485,7 @@ function rapidActive() {
 function fire() {
   if (phase !== 'playing' || cooldown > 0) return;
   const rapid = rapidActive();
-  if (!rapid && ammo <= 0) {
+  if (!rapid && !saveData.kidMode && ammo <= 0) {
     toast('OUT OF AMMO!');
     return;
   }
@@ -528,9 +528,9 @@ function fire() {
     ballByCollider.set(collider.handle, ball);
   }
 
-  if (!rapid) ammo--;
+  if (!rapid && !saveData.kidMode) ammo--;
   if (booster) {
-    saveData.boosters[booster]--;
+    if (!saveData.kidMode) saveData.boosters[booster]--;
     pendingBooster = null;
     gun.tint = null;
   }
@@ -648,8 +648,9 @@ function bump(el: HTMLElement) {
 
 function updateHud() {
   const rapid = rapidActive();
-  ammoEl.textContent = rapid ? '∞' : String(ammo);
-  ammoEl.parentElement!.classList.toggle('low', ammo <= 2 && !rapid);
+  const kid = saveData.kidMode;
+  ammoEl.textContent = rapid || kid ? '∞' : String(ammo);
+  ammoEl.parentElement!.classList.toggle('low', ammo <= 2 && !rapid && !kid);
   if (ammo !== lastAmmo) bump(ammoEl.parentElement!);
   lastAmmo = ammo;
   coinsEl.textContent = String(saveData.coins);
@@ -662,8 +663,8 @@ function updateHud() {
   boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
     const id = btn.dataset.booster as BoosterId;
     const count = saveData.boosters[id];
-    btn.querySelector('.b-count')!.textContent = count > 0 ? String(count) : `${BOOSTER_PRICE}`;
-    btn.classList.toggle('empty', count <= 0);
+    btn.querySelector('.b-count')!.textContent = kid ? '∞' : count > 0 ? String(count) : `${BOOSTER_PRICE}`;
+    btn.classList.toggle('empty', !kid && count <= 0);
     btn.classList.toggle('active', pendingBooster === id || (id === 'rapid' && rapid));
   });
 }
@@ -695,7 +696,7 @@ boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
     unlockAudio();
     if (phase !== 'playing') return;
     const id = btn.dataset.booster as BoosterId;
-    if (saveData.boosters[id] <= 0) {
+    if (!saveData.kidMode && saveData.boosters[id] <= 0) {
       if (saveData.coins >= BOOSTER_PRICE) {
         saveData.coins -= BOOSTER_PRICE;
         saveData.boosters[id]++;
@@ -711,7 +712,7 @@ boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
     sfx.click();
     if (id === 'rapid') {
       if (rapidActive()) return;
-      saveData.boosters.rapid--;
+      if (!saveData.kidMode) saveData.boosters.rapid--;
       rapidUntil = time + RAPID_TIME;
       pendingBooster = null;
       gun.tint = BOOSTER_TINT.rapid;
@@ -863,6 +864,73 @@ pauseUpdateBtn.addEventListener('click', () => {
   void onUpdateTap(pauseUpdateBtn);
 });
 
+// ---------------------------------------------------------------- Kid mode
+// Unlimited ammo and boosters. On is one tap; off needs a grown-up math check.
+// The big green button on the check just goes back to the game.
+const kidBtn = $('kid-btn');
+const gateScreen = $('gate-screen');
+const gateInput = $<HTMLInputElement>('gate-input');
+let gateAnswer = 0;
+
+function refreshKidMode() {
+  kidBtn.textContent = `KID MODE: ${saveData.kidMode ? 'ON' : 'OFF'}`;
+  show($('kid-badge'), saveData.kidMode);
+  updateHud();
+}
+
+function openGate() {
+  const a = 12 + Math.floor(Math.random() * 14); // 12..25
+  const b = 3 + Math.floor(Math.random() * 7); // 3..9
+  gateAnswer = a * b;
+  $('gate-problem').textContent = `${a} × ${b} =`;
+  gateInput.value = '';
+  gateInput.classList.remove('wrong');
+  show(gateScreen, true);
+}
+
+function closeGate() {
+  gateInput.blur();
+  show(gateScreen, false);
+}
+
+onButton('kid-btn', () => {
+  if (saveData.kidMode) {
+    openGate();
+    return;
+  }
+  saveData.kidMode = true;
+  // Kid mode never runs dry, so a level in progress gets its ammo back too.
+  ammo = Math.max(ammo, startAmmo);
+  save(saveData);
+  refreshKidMode();
+});
+
+function checkGate() {
+  if (Number(gateInput.value.trim()) === gateAnswer) {
+    saveData.kidMode = false;
+    save(saveData);
+    closeGate();
+    refreshKidMode();
+    return;
+  }
+  gateInput.classList.remove('wrong');
+  void gateInput.offsetWidth;
+  gateInput.classList.add('wrong');
+  openGate(); // wrong answer: new problem, no guessing your way through
+  gateInput.classList.add('wrong');
+}
+
+$('gate-check').addEventListener('click', checkGate);
+gateInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') checkGate();
+});
+onButton('gate-exit', () => {
+  closeGate();
+  resume();
+});
+
+refreshKidMode();
+
 void checkForUpdate();
 setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
@@ -870,7 +938,8 @@ function win() {
   phase = 'won';
   const ratio = ammo / startAmmo;
   const stars = ratio >= 0.45 ? 3 : ratio >= 0.2 ? 2 : 1;
-  const reward = 10 + ammo * 2 + (stars === 3 ? 10 : 0);
+  // Kid mode always has full ammo, so it gets a flat reward instead of a bonus.
+  const reward = saveData.kidMode ? 10 : 10 + ammo * 2 + (stars === 3 ? 10 : 0);
   saveData.coins += reward;
   levelIndex++;
   saveData.level = levelIndex;

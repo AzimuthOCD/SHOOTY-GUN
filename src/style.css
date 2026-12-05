@@ -685,3 +685,113 @@ body {
     border-width: 3px;
   }
 }
+
+/* ---------------- Kid mode */
+.big-btn.pink {
+  background: linear-gradient(#ffb3d1, #ff5a8a);
+}
+.kid-badge {
+  margin-top: 8px;
+  align-self: flex-start;
+  font-size: 18px;
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: linear-gradient(#ffb3d1, #ff5a8a);
+  border: 3px solid #3b1f4f;
+  color: #fff;
+  -webkit-text-stroke: 1.5px #3b1f4f;
+  paint-order: stroke fill;
+  pointer-events: none;
+}
+.gate-card {
+  gap: 10px;
+}
+.gate-title {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a7a96;
+}
+.gate-text {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  color: #6b5a78;
+}
+.gate-problem {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  color: #3b1f4f;
+}
+.gate-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.gate-input {
+  width: 90px;
+  font-size: 18px;
+  padding: 6px 8px;
+  border: 2px solid #c9bcd4;
+  border-radius: 8px;
+  text-align: center;
+  font-family: system-ui, -apple-system, sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gate-input.wrong {
+  border-color: #ff5a8a;
+  animation: shake 0.3s;
+}
+.gate-check {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #c9bcd4;
+  background: #f1ebf5;
+  color: #8a7a96;
+}
+.gate-exit {
+  margin-top: 14px;
+  font-size: 44px;
+  min-width: 320px;
+  padding: 22px 34px;
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+@media (max-height: 500px) {
+  .gate-card { gap: 6px; padding: 14px 24px 20px; }
+  .gate-exit { font-size: 32px; padding: 14px 24px; margin-top: 6px; min-width: 260px; }
+}
+@media (max-height: 500px) {
+  #pause-screen .card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+    justify-items: stretch;
+  }
+  #pause-screen .card h2 {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  #pause-screen .big-btn {
+    min-width: 0;
+    font-size: 20px;
+    white-space: nowrap;
+    padding: 10px 14px;
+  }
+}
+
+#pause-screen .card {
+  align-items: stretch;
+}
+#pause-screen .card h2 {
+  align-self: center;
+}
