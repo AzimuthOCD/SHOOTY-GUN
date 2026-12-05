@@ -873,7 +873,7 @@ export function pick(clientX: number, clientY: number, targets: THREE.Object3D[]
   const v = viewSize();
   ndc.set(((clientX - v.left) / v.w) * 2 - 1, -((clientY - v.top) / v.h) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects([...targets, ...rock.children], false);
+  const hits = raycaster.intersectObjects([...targets, ...rock.children], true);
   if (hits.length) return hits[0].point.clone();
   const p = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(towerPlane, p)) return p;
@@ -889,4 +889,68 @@ export function toScreen(p: THREE.Vector3) {
 
 export function render() {
   renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------- Texas star
+
+export const STAR_ARMS = 5;
+export const STAR_ARM_LEN = 2.3;
+export const PLATE_R = 0.48;
+
+/** The spinning star frame, painted gold. Built in its own local space,
+ *  centred on the axle, lying in the x/y plane facing the camera. */
+export function makeStarMesh() {
+  const g = new THREE.Group();
+  const gold = toon({ color: '#ffc21a' });
+  const dark = toon({ color: '#3b1f4f' });
+  for (let i = 0; i < STAR_ARMS; i++) {
+    const a = Math.PI / 2 + (i / STAR_ARMS) * Math.PI * 2;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(STAR_ARM_LEN, 0.22, 0.16), gold);
+    arm.position.set((Math.cos(a) * STAR_ARM_LEN) / 2, (Math.sin(a) * STAR_ARM_LEN) / 2, 0);
+    arm.rotation.z = a;
+    arm.castShadow = true;
+    g.add(arm);
+  }
+  // Star-shaped hub plate over the middle
+  const hub = new THREE.Mesh(starGeometry(0.7, 0.32), gold);
+  hub.position.z = 0.1;
+  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 12), dark);
+  bolt.rotation.x = Math.PI / 2;
+  bolt.position.z = 0.2;
+  g.add(hub, bolt);
+  scene.add(g);
+  return g;
+}
+
+/** Steel post the star turns on. Visual only: the spinning arms pass through it. */
+export function makeStarPost(axle: THREE.Vector3) {
+  const g = new THREE.Group();
+  const steel = toon({ color: '#5b6476' });
+  const h = axle.y - ROCK_TOP;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, h, 12), steel);
+  post.position.set(axle.x, ROCK_TOP + h / 2, axle.z - 0.25);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.9), steel);
+  foot.position.set(axle.x, ROCK_TOP + 0.08, axle.z - 0.25);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.35, 12), steel);
+  cap.rotation.x = Math.PI / 2;
+  cap.position.set(axle.x, axle.y, axle.z - 0.12);
+  for (const m of [post, foot, cap]) m.castShadow = true;
+  g.add(post, foot, cap);
+  scene.add(g);
+  return g;
+}
+
+/** A round steel plate, painted for the holidays with a white rim. */
+export function makePlateMesh(index: number) {
+  const g = new THREE.Group();
+  const paint = toon({ color: index % 2 === 0 ? '#d62839' : '#1f9d55' });
+  const rim = toon({ color: '#fff7f2' });
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(PLATE_R, PLATE_R, 0.12, 28), [rim, paint, paint]);
+  disc.rotation.x = Math.PI / 2;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(PLATE_R * 0.62, 0.035, 6, 28), rim);
+  ring.position.z = 0.065;
+  disc.castShadow = true;
+  g.add(disc, ring);
+  scene.add(g);
+  return g;
 }

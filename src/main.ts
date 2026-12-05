@@ -24,6 +24,12 @@ import {
   render,
   resize,
   setRock,
+  makeStarMesh,
+  makeStarPost,
+  makePlateMesh,
+  STAR_ARMS,
+  STAR_ARM_LEN,
+  PLATE_R,
   updateCamera,
   updateEffects,
 } from './scene';
@@ -117,6 +123,20 @@ let time = 0;
 let blinkTimer = 3;
 
 const blockByCollider = new Map<number, Block>();
+
+// Texas star: a spinning frame on an axle with weighted plates welded to each arm.
+interface Plate {
+  body: RAPIER.RigidBody;
+  mesh: THREE.Object3D;
+  joint: RAPIER.ImpulseJoint | null;
+  attached: boolean;
+  age: number;
+}
+let starRig: { anchor: RAPIER.RigidBody; body: RAPIER.RigidBody; mesh: THREE.Object3D; post: THREE.Object3D } | null =
+  null;
+let plates: Plate[] = [];
+const plateByCollider = new Map<number, Plate>();
+const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with each other
 const ballByCollider = new Map<number, Ball>();
 
 const gun = {
@@ -167,6 +187,19 @@ function clearWorld() {
   }
   if (rockBody) world.removeRigidBody(rockBody);
   rockBody = null;
+  for (const p of plates) {
+    world.removeRigidBody(p.body);
+    disposeMesh(p.mesh);
+  }
+  plates = [];
+  plateByCollider.clear();
+  if (starRig) {
+    world.removeRigidBody(starRig.body);
+    world.removeRigidBody(starRig.anchor);
+    disposeMesh(starRig.mesh);
+    disposeMesh(starRig.post);
+    starRig = null;
+  }
   blocks = [];
   balls = [];
   blasts = [];
@@ -178,7 +211,7 @@ function clearWorld() {
 function buildLevel(index: number) {
   clearWorld();
   const def = getLevel(index);
-  const cols = Math.max(...def.rows.map((r) => r.length));
+  const cols = def.rows.length ? Math.max(...def.rows.map((r) => r.length)) : 5;
   const depth = def.depth;
   const rockW = cols + 0.3;
   const rockD = depth + 0.3;
@@ -210,7 +243,9 @@ function buildLevel(index: number) {
     floor += rowH + 0.01;
   }
 
-  totalBlocks = blocks.length;
+  if (def.star) buildStar();
+
+  totalBlocks = blocks.length + plates.length;
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
@@ -225,6 +260,85 @@ function buildLevel(index: number) {
   winTimer = -1;
   gun.tint = null;
   updateHud();
+}
+
+function zQuat(angle: number) {
+  return { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) };
+}
+
+function buildStar() {
+  const axle = new THREE.Vector3(0, ROCK_TOP + 3.3, ROCK_Z);
+  const anchor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(axle.x, axle.y, axle.z));
+  const body = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(axle.x, axle.y, axle.z).setAngularDamping(0.2).setCanSleep(false),
+  );
+  const angles = Array.from({ length: STAR_ARMS }, (_, i) => Math.PI / 2 + (i / STAR_ARMS) * Math.PI * 2);
+  for (const a of angles) {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(STAR_ARM_LEN / 2, 0.11, 0.08)
+        .setTranslation((Math.cos(a) * STAR_ARM_LEN) / 2, (Math.sin(a) * STAR_ARM_LEN) / 2, 0)
+        .setRotation(zQuat(a))
+        .setDensity(0.6)
+        .setCollisionGroups(STAR_GROUP),
+      body,
+    );
+  }
+  world.createCollider(RAPIER.ColliderDesc.ball(0.35).setDensity(0.6).setCollisionGroups(STAR_GROUP), body);
+  world.createImpulseJoint(
+    RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
+    anchor,
+    body,
+    true,
+  );
+  starRig = { anchor, body, mesh: makeStarMesh(), post: makeStarPost(axle) };
+  starRig.mesh.position.copy(axle);
+
+  // Plates: heavy discs welded to the arm tips, faces toward the gun.
+  const faceCamera = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // cylinder axis y -> z
+  angles.forEach((a, i) => {
+    const local = { x: Math.cos(a) * STAR_ARM_LEN, y: Math.sin(a) * STAR_ARM_LEN, z: 0.14 };
+    const pb = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(axle.x + local.x, axle.y + local.y, axle.z + local.z)
+        .setCanSleep(false),
+    );
+    const col = world.createCollider(
+      RAPIER.ColliderDesc.cylinder(0.06, PLATE_R)
+        .setRotation(faceCamera)
+        .setDensity(6)
+        .setFriction(0.5)
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
+        .setCollisionGroups(STAR_GROUP),
+      pb,
+    );
+    const joint = world.createImpulseJoint(
+      RAPIER.JointData.fixed(local, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }),
+      body,
+      pb,
+      true,
+    );
+    const plate: Plate = { body: pb, mesh: makePlateMesh(i), joint, attached: true, age: 0 };
+    plates.push(plate);
+    plateByCollider.set(col.handle, plate);
+  });
+}
+
+/** A hit plate breaks off its arm; whatever weight is left decides how the star spins. */
+function dropPlate(p: Plate) {
+  if (!p.attached) return;
+  p.attached = false;
+  if (p.joint) world.removeImpulseJoint(p.joint, true);
+  p.joint = null;
+  cleared++;
+  saveData.coins += 1;
+  sfx.hit(2);
+  sfx.pop();
+  burst(v3(p.body), '#ffd23f', 10, 5, 0.14);
+  updateHud();
+}
+
+function platesLeft() {
+  return plates.filter((p) => p.attached).length;
 }
 
 function wakeAll() {
@@ -260,6 +374,9 @@ function explode(bl: PendingBlast) {
   sfx.boom();
   addShake(0.5);
   fireball(pos, radius);
+  for (const pl of plates) {
+    if (pl.attached && v3(pl.body).distanceTo(pos) < radius) dropPlate(pl);
+  }
   for (const b of [...blocks]) {
     if (b.dead) continue;
     const p = v3(b.body);
@@ -301,6 +418,8 @@ function handleCollisions() {
     ]) {
       const ball = ballByCollider.get(self);
       const otherBall = ballByCollider.get(other);
+      const plate = plateByCollider.get(self);
+      if (plate && otherBall) dropPlate(plate);
       const block = blockByCollider.get(self);
       const otherBlock = blockByCollider.get(other);
       const impact = Math.max(
@@ -456,7 +575,7 @@ function setAimFromPointer(e: PointerEvent) {
     pick(
       e.clientX,
       e.clientY,
-      blocks.map((b) => b.mesh),
+      [...blocks.map((b) => b.mesh), ...plates.filter((p) => p.attached).map((p) => p.mesh)],
     ),
   );
   const s = solveAim(aim.target);
@@ -614,7 +733,7 @@ function startLevel() {
   show(pauseScreen, false);
   show(winScreen, false);
   show(loseScreen, false);
-  toast(`LEVEL ${levelIndex + 1}`);
+  toast(getLevel(levelIndex).star ? 'TEXAS STAR! TOP PLATE FIRST' : `LEVEL ${levelIndex + 1}`);
 }
 
 function goHome() {
@@ -702,8 +821,19 @@ async function checkForUpdate() {
   updateBtn.classList.toggle('has-update', !!newBuild);
   pauseUpdateBtn.classList.toggle('has-update', !!newBuild);
   pauseUpdateBtn.textContent = newBuild ? 'UPDATE NOW' : 'UPDATE';
+  hudUpdateBtn.classList.toggle('hidden', !newBuild);
   return latest;
 }
+
+// In-game button: only shown when a newer build exists, so one tap updates.
+const hudUpdateBtn = $('hud-update-btn');
+hudUpdateBtn.addEventListener('click', () => {
+  if (!newBuild) return;
+  sfx.click();
+  hudUpdateBtn.textContent = 'UPDATING...';
+  save(saveData);
+  reloadInto(newBuild);
+});
 
 let updateResetTimer = 0;
 async function onUpdateTap(label: Element) {
@@ -830,7 +960,7 @@ function step(dt: number) {
     }
     lastRapid = rapidNow;
 
-    if (blocks.length === 0 && winTimer < 0) {
+    if (blocks.length === 0 && platesLeft() === 0 && winTimer < 0) {
       winTimer = 1.2;
       sfx.win();
       confetti();
@@ -847,7 +977,9 @@ function step(dt: number) {
         const v = b.body.linvel();
         return Math.hypot(v.x, v.y, v.z) > 0.25;
       });
-      loseSettled = moving ? 0 : loseSettled + dt;
+      const av = starRig?.body.angvel();
+      const spinning = !!av && Math.hypot(av.x, av.y, av.z) > 0.3;
+      loseSettled = moving || spinning ? 0 : loseSettled + dt;
       if (loseSettled > 1.2 || loseWait > 6) lose();
     }
   }
@@ -869,6 +1001,30 @@ function step(dt: number) {
   }
   gun.blink = Math.max(0, gun.blink - dt * 6);
   poseGun(gun.yaw, gun.pitch, gun.recoil, gun.blink, gun.look, gun.tint);
+
+  // Loose plates fall away and are tidied up after a moment
+  for (const p of plates) {
+    if (p.attached) continue;
+    p.age += dt;
+    if (p.age > 2.5 && p.mesh.parent) {
+      burst(v3(p.body), '#d62839', 8, 4, 0.16);
+      disposeMesh(p.mesh);
+      p.body.setEnabled(false);
+    }
+  }
+  if (starRig) {
+    const t = starRig.body.translation();
+    const r = starRig.body.rotation();
+    starRig.mesh.position.set(t.x, t.y, t.z);
+    starRig.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+  for (const p of plates) {
+    if (!p.mesh.parent) continue;
+    const t = p.body.translation();
+    const r = p.body.rotation();
+    p.mesh.position.set(t.x, t.y, t.z);
+    p.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
 
   // Sync meshes with physics
   for (const b of blocks) {
@@ -946,8 +1102,15 @@ void boot();
       coins: saveData.coins,
       blocks: blocks.map((b) => {
         const p = b.body.translation();
-        return { x: p.x, y: p.y, z: p.z, kind: b.kind };
+        return { x: p.x, y: p.y, z: p.z, kind: b.kind as string };
       }),
+      plates: plates
+        .filter((p) => p.attached)
+        .map((p) => {
+          const t = p.body.translation();
+          return { x: t.x, y: t.y, z: t.z };
+        }),
+      starSpin: starRig ? starRig.body.angvel().z : 0,
     };
   },
   camera,

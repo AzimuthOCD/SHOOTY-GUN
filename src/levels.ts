@@ -10,6 +10,9 @@ export interface LevelDef {
   ammo: number;
   depth: number;
   rows: string[];
+  /** A Texas star: five weighted plates on a spinning star. Hit a plate and it
+   *  drops off; the leftover weight spins the star unless the gap is on top. */
+  star?: boolean;
 }
 
 export const LEVELS: LevelDef[] = [
@@ -19,6 +22,7 @@ export const LEVELS: LevelDef[] = [
   { ammo: 12, depth: 2, rows: ['.GGG.', '.GCG.', '=====', 'CC.CC', 'CC.CC'] },
   { ammo: 12, depth: 2, rows: ['..B..', '.BBB.', '=====', 'C.C.C', 'CCCCC'] },
   { ammo: 12, depth: 2, rows: ['.CCC.', '.CTC.', '.CCC.', 'CCCCC'] },
+  { ammo: 9, depth: 1, rows: [], star: true },
   { ammo: 14, depth: 2, rows: ['..S..', '.SCS.', '=====', 'S.C.S', 'SCCCS'] },
   {
     ammo: 16,
@@ -66,6 +70,8 @@ function mulberry32(seed: number) {
 
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
+  // Every fourth endless level is a Texas star, with a little less ammo each lap.
+  if (index % 4 === 0) return { ammo: Math.max(6, 9 - Math.floor((index - 12) / 8)), depth: 1, rows: [], star: true };
   const rnd = mulberry32(index * 9973 + 17);
   const cols = 5 + Math.floor(rnd() * 3) * 2; // 5, 7 or 9
   const height = 4 + Math.floor(rnd() * 4); // 4..7
