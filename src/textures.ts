@@ -220,6 +220,50 @@ export function barrelTopTexture() {
   });
 }
 
+/** Tall column: cream stone wrapped in a garland with red berries. */
+export function pillarTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#f5ecd7';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(200,170,130,0.35)';
+    for (let x = 8; x < s; x += 21) g.fillRect(x, 0, 5, s);
+    g.strokeStyle = '#1f9d55';
+    g.lineWidth = 12;
+    for (let k = -s; k < s * 2; k += 64) {
+      g.beginPath();
+      g.moveTo(k, s);
+      g.lineTo(k + s * 0.5, 0);
+      g.stroke();
+    }
+    g.fillStyle = '#e5383b';
+    for (let k = -s; k < s * 2; k += 64) {
+      for (const t of [0.2, 0.5, 0.8]) {
+        g.beginPath();
+        g.arc(k + s * 0.5 * t, s - s * t, 5, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  });
+}
+
+/** Gingerbread with white icing dots, for the roof ends. */
+export function gingerTexture() {
+  const t = canvasTex(128, (g, s) => {
+    g.fillStyle = '#9c5a2e';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fff7f2';
+    for (let y = 20; y < s; y += 30) {
+      for (let x = 14 + ((y / 30) % 2) * 14; x < s; x += 28) {
+        g.beginPath();
+        g.arc(x, y, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 export function sandTexture() {
   return canvasTex(
     256,

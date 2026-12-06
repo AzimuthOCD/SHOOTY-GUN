@@ -19,6 +19,7 @@ import {
   fireball,
   makeBallMesh,
   makeBlockMesh,
+  roofPoints,
   pick,
   poseGun,
   render,
@@ -42,8 +43,9 @@ const GRAVITY = 20;
 const BALL_SPEED = 48;
 const BALL_R = 0.28;
 const MEGA_R = 0.55;
-const FIRE_COOLDOWN = 0.28;
-const RAPID_COOLDOWN = 0.12;
+// Just enough to swallow a double-registered tap; you can fire as fast as you tap.
+const FIRE_COOLDOWN = 0.04;
+const RAPID_COOLDOWN = 0.07;
 const RAPID_TIME = 6;
 const BOOSTER_PRICE = 40;
 const AMMO_PRICE = 30;
@@ -63,9 +65,14 @@ const PROPS: Record<BlockKind, Props> = {
   glass: { density: 0.6, friction: 0.35, restitution: 0.1 },
   barrel: { density: 0.9, friction: 0.45, restitution: 0.1 },
   tnt: { density: 1, friction: 0.5, restitution: 0.05 },
+  pillar: { density: 1.2, friction: 0.6, restitution: 0.02 },
+  snowball: { density: 0.7, friction: 0.8, restitution: 0.15 },
+  roof: { density: 0.9, friction: 0.6, restitution: 0.02 },
 };
 
-const KIND_BY_CHAR: Record<string, BlockKind> = { C: 'crate', S: 'stone', G: 'glass', B: 'barrel', T: 'tnt' };
+const KIND_BY_CHAR: Record<string, BlockKind> = { C: 'crate', S: 'stone', G: 'glass', B: 'barrel', T: 'tnt', O: 'snowball' };
+const PILLAR_D = 0.5;
+const ROOF_H = 0.62;
 
 // ---------------------------------------------------------------- state
 
@@ -165,9 +172,15 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
     RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setSleeping(true).setAngularDamping(0.3),
   );
   const shape =
-    kind === 'barrel' ? RAPIER.ColliderDesc.cylinder(h / 2, w / 2) : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
+    kind === 'barrel' || kind === 'pillar'
+      ? RAPIER.ColliderDesc.cylinder(h / 2, w / 2)
+      : kind === 'snowball'
+        ? RAPIER.ColliderDesc.ball(w / 2)
+        : kind === 'roof'
+          ? RAPIER.ColliderDesc.convexHull(roofPoints(w, h, d))!
+          : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
   shape.setDensity(p.density).setFriction(p.friction).setRestitution(p.restitution);
-  if (kind === 'glass' || kind === 'tnt') shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+  if (kind === 'glass' || kind === 'tnt' || kind === 'snowball') shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
@@ -221,14 +234,29 @@ function buildLevel(index: number) {
 
   const colX = (c: number) => c - (cols - 1) / 2;
   const rowZ = (k: number) => ROCK_Z + k - (depth - 1) / 2;
-  let floor = ROCK_TOP;
-  for (let r = def.rows.length - 1; r >= 0; r--) {
-    const row = def.rows[r].padEnd(cols, '.');
-    const plankRow = /^[=.]+$/.test(row) && row.includes('=');
-    const rowH = plankRow ? PLANK_T : 1;
+  // Work out where each row's floor is first, so a pillar knows how tall to be.
+  const rows = def.rows.map((r) => r.padEnd(cols, '.'));
+  const rowH = rows.map((row) => (/^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[\^.]+$/.test(row) ? ROOF_H : 1));
+  const floors: number[] = [];
+  let f = ROCK_TOP;
+  for (let r = rows.length - 1; r >= 0; r--) {
+    floors[r] = f;
+    f += rowH[r] + 0.01;
+  }
+  for (let r = rows.length - 1; r >= 0; r--) {
+    const row = rows[r];
+    const floor = floors[r];
     for (let c = 0; c < cols; c++) {
       const ch = row[c];
-      if (ch === '=') {
+      if (ch === 'P') {
+        // A pillar runs up through every '|' stacked above it.
+        let top = r;
+        while (top - 1 >= 0 && rows[top - 1][c] === '|') top--;
+        const h = floors[top] + rowH[top] - floor - 0.02;
+        for (let k = 0; k < depth; k++) addBlock('pillar', colX(c), floor + h / 2 + 0.005, rowZ(k), PILLAR_D, h, PILLAR_D);
+      } else if (ch === '^') {
+        addBlock('roof', colX(c), floor + ROOF_H / 2 + 0.005, ROCK_Z, BLOCK, ROOF_H, depth - 0.06);
+      } else if (ch === '=') {
         let end = c;
         while (end + 1 < cols && row[end + 1] === '=') end++;
         const x = (colX(c) + colX(end)) / 2;
@@ -240,7 +268,6 @@ function buildLevel(index: number) {
         }
       }
     }
-    floor += rowH + 0.01;
   }
 
   if (def.star) buildStar();
@@ -347,7 +374,7 @@ function wakeAll() {
 
 // ---------------------------------------------------------------- blocks + blasts
 
-function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom') {
+function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   if (b.dead) return;
   b.dead = true;
   const pos = v3(b.body);
@@ -355,7 +382,7 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom') {
   disposeMesh(b.mesh);
   cleared++;
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
-  burst(pos, color, how === 'shatter' ? 22 : 14, how === 'shatter' ? 5 : 6);
+  burst(pos, color, how === 'shatter' || how === 'poof' ? 22 : 14, how === 'shatter' ? 5 : 6);
   if (b.kind === 'crate') burst(pos, '#ffd23f', 6, 5, 0.12);
   if (how === 'shatter') sfx.glass();
   else sfx.pop();
@@ -388,8 +415,8 @@ function explode(bl: PendingBlast) {
       queueBlast(p, 0.12);
       continue;
     }
-    if (b.kind === 'glass' && d < radius * 0.6) {
-      removeBlock(b, 'shatter');
+    if ((b.kind === 'glass' || b.kind === 'snowball') && d < radius * 0.6) {
+      removeBlock(b, b.kind === 'glass' ? 'shatter' : 'poof');
       continue;
     }
     const k = 1 - d / radius;
@@ -444,6 +471,8 @@ function handleCollisions() {
           queueBlast(p, 0);
         } else if (block.kind === 'glass' && (otherBall || impact > 4.5)) {
           removeBlock(block, 'shatter');
+        } else if (block.kind === 'snowball' && (otherBall || impact > 6)) {
+          removeBlock(block, 'poof');
         }
       }
     }

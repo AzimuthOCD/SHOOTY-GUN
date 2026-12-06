@@ -11,7 +11,7 @@ export const BARREL_LEN = 1.75 * GUN_SCALE;
 const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
 const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
-export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank';
+export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -20,6 +20,9 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   barrel: '#e5383b',
   tnt: '#e5383b',
   plank: '#d98b45',
+  pillar: '#f5ecd7',
+  snowball: '#ffffff',
+  roof: '#9c5a2e',
 };
 
 // Festive colours for the win confetti
@@ -522,7 +525,23 @@ const blockMaps = {
   plank: tex.plankTexture(),
   barrelSide: tex.barrelSideTexture(),
   barrelTop: tex.barrelTopTexture(),
+  pillar: tex.pillarTexture(),
 };
+const pillarCap = toon({ color: '#ffc21a' });
+pillarCap.userData.shared = true;
+const snowMat = toon({ color: '#f4fbff' });
+snowMat.userData.shared = true;
+const roofSnow = toon({ color: '#fff7f2' });
+roofSnow.userData.shared = true;
+const roofGinger = toon({ map: tex.gingerTexture() });
+roofGinger.userData.shared = true;
+
+/** A wedge: triangle front of width w and height h, d deep, centred on the origin. */
+export function roofPoints(w: number, h: number, d: number) {
+  const pts: number[] = [];
+  for (const z of [-d / 2, d / 2]) pts.push(-w / 2, -h / 2, z, w / 2, -h / 2, z, 0, h / 2, z);
+  return new Float32Array(pts);
+}
 
 export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number): THREE.Mesh {
   let mesh: THREE.Mesh;
@@ -530,6 +549,21 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     const side = toon({ map: blockMaps.barrelSide });
     const top = toon({ map: blockMaps.barrelTop });
     mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 20), [side, top, top]);
+  } else if (kind === 'pillar') {
+    const side = toon({ map: blockMaps.pillar });
+    mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 18), [side, pillarCap, pillarCap]);
+  } else if (kind === 'snowball') {
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(w / 2, 20, 14), snowMat);
+  } else if (kind === 'roof') {
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2);
+    shape.lineTo(0, h / 2);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+    geo.translate(0, 0, -d / 2);
+    // Group 0 is the two triangle ends (gingerbread), group 1 the slopes (snow).
+    mesh = new THREE.Mesh(geo, [roofGinger, roofSnow]);
   } else if (kind === 'glass') {
     mesh = new THREE.Mesh(
       boxGeo(w, h, d),
