@@ -13,7 +13,7 @@ const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
 export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof'
   // Building kit
-  | 'stud' | 'drywall' | 'slab' | 'column' | 'steel' | 'window' | 'shingle';
+  | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -25,12 +25,11 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   pillar: '#f5ecd7',
   snowball: '#ffffff',
   roof: '#9c5a2e',
-  stud: '#e3b778',
-  drywall: '#efede6',
-  slab: '#b9b6ae',
-  column: '#d6cfc2',
+  house: '#f3e6cf',
+  office: '#cfc8bb',
+  tower: '#7fc0ee',
+  wallpanel: '#efede6',
   steel: '#6b7c8f',
-  window: '#9fd8ff',
   shingle: '#c1502e',
 };
 
@@ -552,12 +551,11 @@ function sharedToon(params: THREE.MeshToonMaterialParameters) {
   return m;
 }
 const kitMats = {
-  stud: sharedToon({ map: tex.studTexture() }),
-  drywall: sharedToon({ map: tex.drywallTexture() }),
-  slab: sharedToon({ map: tex.concreteTexture() }),
-  column: sharedToon({ map: tex.concreteTexture(), color: '#fff6e6' }),
+  house: sharedToon({ map: tex.houseTexture() }),
+  office: sharedToon({ map: tex.officeTexture() }),
+  tower: sharedToon({ map: tex.towerTexture() }),
+  wallpanel: sharedToon({ map: tex.drywallTexture() }),
   steel: sharedToon({ color: '#6b7c8f' }),
-  window: sharedToon({ map: tex.windowTexture(), transparent: true, opacity: 0.75 }),
   tile: sharedToon({ map: tex.tileTexture() }),
   gable: sharedToon({ map: tex.tileTexture(), color: '#e8a58c' }),
 };
@@ -622,7 +620,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 18), [side, pillarCap, pillarCap]);
   } else if (kind === 'snowball') {
     mesh = new THREE.Mesh(new THREE.SphereGeometry(w / 2, 20, 14), snowMat);
-  } else if (kind === 'stud' || kind === 'drywall' || kind === 'slab' || kind === 'column' || kind === 'steel' || kind === 'window') {
+  } else if (kind === 'house' || kind === 'office' || kind === 'tower' || kind === 'wallpanel' || kind === 'steel') {
     mesh = new THREE.Mesh(boxGeo(w, h, d), kitMats[kind]);
   } else if (kind === 'roof' || kind === 'shingle') {
     const shape = new THREE.Shape();
@@ -665,7 +663,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
       mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map }));
     }
   }
-  mesh.castShadow = kind !== 'glass' && kind !== 'window';
+  mesh.castShadow = kind !== 'glass';
   mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;

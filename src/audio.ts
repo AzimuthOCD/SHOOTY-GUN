@@ -73,9 +73,12 @@ function burst(dur: number, filterFreq: number, vol: number) {
 }
 
 export const sfx = {
+  // Arcade pop: a bassy thoomp, a bright little pop on top and a puff of air.
   shoot() {
-    tone(520, 140, 0.16, 'square', 0.18);
-    burst(0.12, 2500, 0.25);
+    tone(190, 48, 0.2, 'sine', 0.55);
+    tone(140, 60, 0.12, 'triangle', 0.3);
+    tone(900, 320, 0.05, 'triangle', 0.16);
+    burst(0.07, 1400, 0.18);
   },
   bigShoot() {
     tone(260, 60, 0.3, 'sawtooth', 0.25);

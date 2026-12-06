@@ -71,26 +71,20 @@ const PROPS: Record<BlockKind, Props> = {
   pillar: { density: 1.2, friction: 0.6, restitution: 0.02 },
   snowball: { density: 0.7, friction: 0.8, restitution: 0.15 },
   roof: { density: 0.9, friction: 0.6, restitution: 0.02 },
-  // Building pieces are thin, so they're dense: a cannonball shouldn't outweigh a skyscraper.
-  stud: { density: 4, friction: 0.8, restitution: 0.02 },
-  drywall: { density: 3, friction: 0.6, restitution: 0.02 },
-  slab: { density: 6, friction: 0.8, restitution: 0.02 },
-  column: { density: 9, friction: 0.8, restitution: 0.02 },
-  steel: { density: 11, friction: 0.8, restitution: 0.02 },
-  window: { density: 3, friction: 0.4, restitution: 0.05 },
-  shingle: { density: 2, friction: 0.6, restitution: 0.02 },
+  // Buildings are big hollow blocks: light for their size, so you can shove them off.
+  house: { density: 0.5, friction: 0.5, restitution: 0.05 },
+  office: { density: 0.6, friction: 0.5, restitution: 0.05 },
+  tower: { density: 0.55, friction: 0.5, restitution: 0.05 },
+  wallpanel: { density: 0.8, friction: 0.5, restitution: 0.05 },
+  steel: { density: 1.5, friction: 0.5, restitution: 0.05 },
+  shingle: { density: 0.6, friction: 0.5, restitution: 0.05 },
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
   glass: { impact: 4.5, how: 'shatter' },
-  window: { impact: 4.5, how: 'shatter' },
   snowball: { impact: 6, how: 'poof' },
-  drywall: { impact: 6, how: 'poof' },
 };
-// Building kit pieces come in big numbers, so they pay a coin every fifth piece.
-const KIT = new Set<BlockKind>(['stud', 'drywall', 'slab', 'column', 'steel', 'window', 'shingle']);
-// Anything knocked over, dropped or shoved this far crumbles away after a moment.
-const COLLAPSE_TIME = 0.35;
+
 
 const KIND_BY_CHAR: Record<string, BlockKind> = { C: 'crate', S: 'stone', G: 'glass', B: 'barrel', T: 'tnt', O: 'snowball' };
 const PILLAR_D = 0.5;
@@ -105,8 +99,6 @@ interface Block {
   dead: boolean;
   prevSpeed: number;
   spawn: THREE.Vector3;
-  /** Seconds since it started collapsing, or -1 while it still stands. */
-  collapse: number;
 }
 
 interface Ball {
@@ -209,142 +201,59 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
-  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), collapse: -1 };
+  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z) };
   blocks.push(b);
   blockByCollider.set(collider.handle, b);
   return b;
 }
 
-// ---------------------------------------------------------------- building kit
+// ---------------------------------------------------------------- buildings
 
-const STUD_W = 0.1;
-const STUD_D = 0.18;
-const PLATE_T = 0.08;
-const DRY_T = 0.05;
 const GAP = 0.006;
 
-/** Glue two pieces together where they are now (both still unrotated). Removing
- *  either piece removes the glue, so shooting a stud or column frees what hung on it. */
-function weld(a: Block, b: Block) {
-  const half = b.spawn.clone().sub(a.spawn).multiplyScalar(0.5);
-  const id = { x: 0, y: 0, z: 0, w: 1 };
-  world.createImpulseJoint(
-    RAPIER.JointData.fixed({ x: half.x, y: half.y, z: half.z }, id, { x: -half.x, y: -half.y, z: -half.z }, id),
-    a.body,
-    b.body,
-    true,
-  );
-}
-
-/** A stud wall with drywall sheets on one face. axis 'x' runs left to right,
- *  'z' front to back; (cx, cz) is the line through the studs' centres. */
-function buildWall(
-  axis: 'x' | 'z',
-  cx: number,
-  cz: number,
-  len: number,
-  h: number,
-  y0: number,
-  face: number,
-  opts: { window?: boolean; wreath?: boolean } = {},
-) {
-  const at = (t: number, across = 0): [number, number] => (axis === 'x' ? [cx + t, cz + across] : [cx + across, cz + t]);
-  const dims = (along: number, across: number): [number, number] => (axis === 'x' ? [along, across] : [across, along]);
-  const studH = h - PLATE_T - GAP;
-  const n = Math.max(1, Math.round((len - STUD_W) / 0.5));
-  const studs: { t: number; b: Block }[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = -len / 2 + STUD_W / 2 + ((len - STUD_W) * i) / n;
-    const [x, z] = at(t);
-    const [w, d] = dims(STUD_W, STUD_D);
-    studs.push({ t, b: addBlock('stud', x, y0 + studH / 2 + GAP, z, w, studH, d) });
-  }
-  const [px, pz] = at(0);
-  const [pw, pd] = dims(len, STUD_D);
-  const plate = addBlock('stud', px, y0 + studH + GAP * 2 + PLATE_T / 2, pz, pw, PLATE_T, pd);
-
-  const sheets = Math.max(1, Math.round(len));
-  const sw = len / sheets;
-  const off = face * (STUD_D / 2 + DRY_T / 2 + GAP);
-  for (let i = 0; i < sheets; i++) {
-    const [x, z] = at(-len / 2 + sw * (i + 0.5), off);
-    const [w, d] = dims(sw - GAP * 2, DRY_T);
-    const win = !!opts.window && sheets >= 3 && i === Math.floor(sheets / 2);
-    const b = addBlock(win ? 'window' : 'drywall', x, y0 + h / 2 + GAP, z, w, h, d);
-    // Screwed to every stud behind it and to the top plate.
-    const lo = -len / 2 + sw * i - 0.01;
-    const hi = lo + sw + 0.02;
-    for (const st of studs) if (st.t >= lo && st.t <= hi) weld(b, st.b);
-    weld(b, plate);
-    if (opts.wreath && i === 0 && axis === 'x') addWreath(b.mesh, face * (DRY_T / 2 + 0.06));
-  }
-}
-
-/** A one-storey house: four stud walls, a ceiling and a tile roof with lights. */
+/** A house: one big walled block with a tile roof, a wreath and lights. */
 function buildHouse(cx: number, W: number, D: number) {
-  const H = 1.5;
-  const y0 = ROCK_TOP;
-  buildWall('x', cx, ROCK_Z + D / 2 - STUD_D / 2, W, H, y0, 1, { window: true, wreath: true });
-  buildWall('x', cx, ROCK_Z - D / 2 + STUD_D / 2, W, H, y0, -1);
-  const sideLen = D - STUD_D * 2 - 0.03;
-  buildWall('z', cx - W / 2 + STUD_D / 2, ROCK_Z, sideLen, H, y0, -1);
-  buildWall('z', cx + W / 2 - STUD_D / 2, ROCK_Z, sideLen, H, y0, 1);
-  const slabY = y0 + H + GAP * 3 + 0.05;
-  addBlock('slab', cx, slabY, ROCK_Z, W, 0.1, D);
+  const H = 1.4;
+  const body = addBlock('house', cx, ROCK_TOP + H / 2 + GAP, ROCK_Z, W, H, D);
+  addWreath(body.mesh, D / 2 + 0.03);
+  // Hang it on the front door
+  body.mesh.children.forEach((c) => c.position.set(c.position.x + W * 0.23, c.position.y - 0.2, c.position.z));
   const rw = W + 0.3;
   const rh = 0.85;
   const rd = D + 0.3;
-  const roof = addBlock('shingle', cx, slabY + 0.05 + rh / 2 + GAP, ROCK_Z, rw, rh, rd);
+  const roof = addBlock('shingle', cx, ROCK_TOP + H + GAP * 2 + rh / 2, ROCK_Z, rw, rh, rd);
   addLights(roof.mesh, -rw / 2 + 0.1, rw / 2 - 0.1, -rh / 2 + 0.02, rd / 2 + 0.04);
 }
 
-/** An office block or a skyscraper: columns, glass between them, a concrete slab per floor. */
+/** Office: each floor is two big halves. Skyscraper: one block per floor, star on top. */
 function buildHighRise(cx: number, W: number, D: number, floors: number, tower: boolean) {
   const fh = tower ? 0.95 : 1.0;
-  const colS = tower ? 0.2 : 0.24;
-  const slabT = 0.12;
-  const kind: BlockKind = tower ? 'steel' : 'column';
-  const xs = [-W / 2 + colS / 2, W / 2 - colS / 2];
-  if (W >= 2.6) xs.splice(1, 0, 0);
-  const zs = [ROCK_Z - D / 2 + colS / 2, ROCK_Z + D / 2 - colS / 2];
   let y = ROCK_TOP;
   let top: Block | null = null;
   for (let f = 0; f < floors; f++) {
-    const col = xs.map((x) => zs.map((z) => addBlock(kind, cx + x, y + fh / 2 + GAP, z, colS, fh, colS)));
-    // Glass is fixed into the columns either side of it.
-    for (let i = 0; i + 1 < xs.length; i++) {
-      const w = xs[i + 1] - xs[i] - colS - GAP * 2;
-      zs.forEach((z, j) => {
-        const pane = addBlock('window', cx + (xs[i] + xs[i + 1]) / 2, y + fh / 2 + GAP, z, w, fh - 0.03, 0.05);
-        weld(pane, col[i][j]);
-        weld(pane, col[i + 1][j]);
-      });
-    }
-    if (tower) {
-      const d = D - colS * 2 - GAP * 2;
-      for (const i of [0, xs.length - 1]) {
-        const pane = addBlock('window', cx + xs[i], y + fh / 2 + GAP, ROCK_Z, 0.05, fh - 0.03, d);
-        weld(pane, col[i][0]);
-        weld(pane, col[i][1]);
-      }
-    }
+    if (tower) top = addBlock('tower', cx, y + fh / 2 + GAP, ROCK_Z, W, fh, D);
+    else for (const s of [-1, 1]) top = addBlock('office', cx + (s * W) / 4, y + fh / 2 + GAP, ROCK_Z, W / 2 - GAP, fh, D);
     y += fh + GAP * 2;
-    top = addBlock('slab', cx, y + slabT / 2, ROCK_Z, W, slabT, D);
-    y += slabT + GAP;
   }
-  if (top) addLights(top.mesh, -W / 2 + 0.05, W / 2 - 0.05, -slabT / 2 - 0.04, D / 2 + 0.04);
   if (tower) {
-    const spire = addBlock('steel', cx, y + 0.5 + GAP, ROCK_Z, 0.12, 1, 0.12);
-    addStarTopper(spire.mesh, 0.5);
+    if (top) addLights(top.mesh, -W / 2 + 0.05, W / 2 - 0.05, fh / 2 - 0.02, D / 2 + 0.04);
+    const spire = addBlock('steel', cx, y + 0.4 + GAP, ROCK_Z, 0.32, 0.8, 0.32);
+    addStarTopper(spire.mesh, 0.4);
   } else {
-    // Presents waiting on the roof
     for (const x of [-W / 4, W / 4]) addBlock('crate', cx + x, y + 0.3 + GAP, ROCK_Z, 0.6, 0.6, 0.6);
   }
 }
 
+/** Drywall on studs, in tall one-metre panels that tip over easily. */
+function buildWall(cx: number, W: number, H: number) {
+  const n = Math.max(1, Math.round(W));
+  const pw = W / n;
+  for (let i = 0; i < n; i++) addBlock('wallpanel', cx - W / 2 + pw * (i + 0.5), ROCK_TOP + H / 2 + GAP, ROCK_Z, pw - GAP * 2, H, 0.3);
+}
+
 function buildStructure(st: Structure) {
   if (st.type === 'house') buildHouse(st.x, st.w, st.d);
-  else if (st.type === 'wall') buildWall('x', st.x, ROCK_Z, st.w, st.h, ROCK_TOP, 1);
+  else if (st.type === 'wall') buildWall(st.x, st.w, st.h);
   else buildHighRise(st.x, st.w, st.d, st.floors, st.type === 'tower');
 }
 
@@ -436,7 +345,7 @@ function buildLevel(index: number) {
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
-  ammo = def.structures ? def.ammo : Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + adobe * 0.35 + 4));
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + adobe * 0.35 + 4));
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
@@ -535,7 +444,7 @@ function wakeAll() {
 // ---------------------------------------------------------------- blocks + blasts
 
 let lastPop = 0;
-function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crumble') {
+function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   if (b.dead) return;
   b.dead = true;
   const pos = v3(b.body);
@@ -543,9 +452,8 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crum
   disposeMesh(b.mesh);
   cleared++;
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
-  const kit = KIT.has(b.kind);
-  const bits = how === 'crumble' ? 8 : how === 'shatter' || how === 'poof' ? (kit ? 14 : 22) : 14;
-  burst(pos, color, bits, how === 'crumble' ? 3.5 : how === 'shatter' ? 5 : 6, how === 'crumble' ? 0.18 : 0.22);
+  const bits = how === 'shatter' || how === 'poof' ? 22 : 14;
+  burst(pos, color, bits, how === 'shatter' ? 5 : 6);
   if (b.kind === 'crate') burst(pos, '#ffd23f', 6, 5, 0.12);
   // A whole building can come down at once: don't stack fifty pops on top of each other.
   if (how === 'shatter') sfx.glass();
@@ -553,7 +461,7 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crum
     sfx.pop();
     lastPop = time;
   }
-  if (!kit || cleared % 5 === 0) saveData.coins += 1;
+  saveData.coins += 1;
   wakeAll();
   updateHud();
   if (b.kind === 'tnt' && how !== 'boom') queueBlast(pos, 0);
@@ -1264,20 +1172,6 @@ function step(dt: number) {
       const p = b.body.translation();
       if (p.y < ROCK_TOP - 1.2 || Math.abs(p.x) > 30 || Math.abs(p.z - ROCK_Z) > 30) {
         removeBlock(b, 'fell');
-        continue;
-      }
-      // Knocked over, dropped or shoved off its spot: it's collapsing, so it crumbles away.
-      if (b.collapse < 0) {
-        if (b.body.isSleeping()) continue;
-        const q = b.body.rotation();
-        const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
-        const tipped = b.kind !== 'snowball' && upY < 0.8;
-        const dropped = b.spawn.y - p.y > 0.45;
-        const moved = Math.hypot(p.x - b.spawn.x, p.z - b.spawn.z) > 0.9;
-        if (tipped || dropped || moved) b.collapse = 0;
-      } else {
-        b.collapse += dt;
-        if (b.collapse > COLLAPSE_TIME) removeBlock(b, 'crumble');
       }
     }
     blocks = blocks.filter((b) => !b.dead);
@@ -1366,7 +1260,6 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    if (b.collapse >= 0) b.mesh.scale.setScalar(1 - 0.5 * Math.min(1, b.collapse / COLLAPSE_TIME));
   }
   for (const b of balls) {
     const t = b.body.translation();
