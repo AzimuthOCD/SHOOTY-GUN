@@ -11,7 +11,9 @@ export const BARREL_LEN = 1.75 * GUN_SCALE;
 const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
 const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
-export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof';
+export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof'
+  // Building kit
+  | 'stud' | 'drywall' | 'slab' | 'column' | 'steel' | 'window' | 'shingle';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -23,6 +25,13 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   pillar: '#f5ecd7',
   snowball: '#ffffff',
   roof: '#9c5a2e',
+  stud: '#e3b778',
+  drywall: '#efede6',
+  slab: '#b9b6ae',
+  column: '#d6cfc2',
+  steel: '#6b7c8f',
+  window: '#9fd8ff',
+  shingle: '#c1502e',
 };
 
 // Festive colours for the win confetti
@@ -536,6 +545,65 @@ roofSnow.userData.shared = true;
 const roofGinger = toon({ map: tex.gingerTexture() });
 roofGinger.userData.shared = true;
 
+// Building kit materials are shared: a skyscraper is a lot of pieces.
+function sharedToon(params: THREE.MeshToonMaterialParameters) {
+  const m = toon(params);
+  m.userData.shared = true;
+  return m;
+}
+const kitMats = {
+  stud: sharedToon({ map: tex.studTexture() }),
+  drywall: sharedToon({ map: tex.drywallTexture() }),
+  slab: sharedToon({ map: tex.concreteTexture() }),
+  column: sharedToon({ map: tex.concreteTexture(), color: '#fff6e6' }),
+  steel: sharedToon({ color: '#6b7c8f' }),
+  window: sharedToon({ map: tex.windowTexture(), transparent: true, opacity: 0.75 }),
+  tile: sharedToon({ map: tex.tileTexture() }),
+  gable: sharedToon({ map: tex.tileTexture(), color: '#e8a58c' }),
+};
+const kitBulbGeo = new THREE.SphereGeometry(0.06, 8, 6);
+const kitBulbMats = ['#ff4d4d', '#ffd23f', '#3ddc84', '#4da6ff'].map((c) =>
+  sharedToon({ color: c, emissive: new THREE.Color(c), emissiveIntensity: 0.9 }),
+);
+const wreathMat = sharedToon({ color: '#1f9d55' });
+const bowMat = sharedToon({ color: '#e5383b' });
+const goldMat = sharedToon({ color: '#ffc21a', emissive: new THREE.Color('#ffb300'), emissiveIntensity: 0.5 });
+
+/** A string of Christmas lights from (x0,y,z) to (x1,y,z), added to a block mesh. */
+export function addLights(mesh: THREE.Object3D, x0: number, x1: number, y: number, z: number) {
+  const n = Math.max(3, Math.round((x1 - x0) / 0.22));
+  for (let i = 0; i <= n; i++) {
+    const b = new THREE.Mesh(kitBulbGeo, kitBulbMats[i % kitBulbMats.length]);
+    b.position.set(x0 + ((x1 - x0) * i) / n, y - (i % 2) * 0.03, z);
+    mesh.add(b);
+  }
+}
+
+/** A wreath with a red bow, hung on the face of a wall panel. */
+export function addWreath(mesh: THREE.Object3D, z: number) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, 8, 18), wreathMat);
+  ring.position.set(0, 0.15, z);
+  mesh.add(ring);
+  const bow = new THREE.Mesh(knotGeo, bowMat);
+  bow.position.set(0, -0.05, z + 0.05);
+  bow.scale.set(1.6, 1, 1);
+  mesh.add(bow);
+}
+
+/** A gold star on top of a spire. */
+export function addStarTopper(mesh: THREE.Object3D, y: number) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 0.13 : 0.3;
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const star = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false }), goldMat);
+  star.position.set(0, y + 0.25, -0.04);
+  mesh.add(star);
+}
+
 /** A wedge: triangle front of width w and height h, d deep, centred on the origin. */
 export function roofPoints(w: number, h: number, d: number) {
   const pts: number[] = [];
@@ -554,7 +622,9 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 18), [side, pillarCap, pillarCap]);
   } else if (kind === 'snowball') {
     mesh = new THREE.Mesh(new THREE.SphereGeometry(w / 2, 20, 14), snowMat);
-  } else if (kind === 'roof') {
+  } else if (kind === 'stud' || kind === 'drywall' || kind === 'slab' || kind === 'column' || kind === 'steel' || kind === 'window') {
+    mesh = new THREE.Mesh(boxGeo(w, h, d), kitMats[kind]);
+  } else if (kind === 'roof' || kind === 'shingle') {
     const shape = new THREE.Shape();
     shape.moveTo(-w / 2, -h / 2);
     shape.lineTo(w / 2, -h / 2);
@@ -563,7 +633,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
     geo.translate(0, 0, -d / 2);
     // Group 0 is the two triangle ends (gingerbread), group 1 the slopes (snow).
-    mesh = new THREE.Mesh(geo, [roofGinger, roofSnow]);
+    mesh = kind === 'roof' ? new THREE.Mesh(geo, [roofGinger, roofSnow]) : new THREE.Mesh(geo, [kitMats.gable, kitMats.tile]);
   } else if (kind === 'glass') {
     mesh = new THREE.Mesh(
       boxGeo(w, h, d),
@@ -595,7 +665,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
       mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map }));
     }
   }
-  mesh.castShadow = kind !== 'glass';
+  mesh.castShadow = kind !== 'glass' && kind !== 'window';
   mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;

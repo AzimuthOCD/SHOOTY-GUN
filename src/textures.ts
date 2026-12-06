@@ -264,6 +264,98 @@ export function gingerTexture() {
   return t;
 }
 
+/** Pine 2x4 stud. */
+export function studTexture() {
+  return canvasTex(64, (g, s) => {
+    g.fillStyle = '#e3b778';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(150,95,40,0.45)';
+    g.lineWidth = 2;
+    for (let x = 6; x < s; x += 9 + Math.random() * 6) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.bezierCurveTo(x + 4, s / 3, x - 4, (s * 2) / 3, x + 2, s);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(120,70,30,0.5)';
+    g.beginPath();
+    g.ellipse(s * 0.6, s * 0.4, 4, 7, 0, 0, Math.PI * 2);
+    g.fill();
+  });
+}
+
+/** Drywall sheet: paper face, taped seam and screw dimples. */
+export function drywallTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#efede6';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(255,255,255,0.6)';
+    g.fillRect(s / 2 - 7, 0, 14, s);
+    g.fillStyle = 'rgba(120,115,105,0.55)';
+    for (const x of [10, s / 2, s - 10]) for (let y = 14; y < s; y += 28) g.fillRect(x - 2, y - 2, 4, 4);
+    g.strokeStyle = 'rgba(90,85,80,0.5)';
+    g.lineWidth = 4;
+    g.strokeRect(2, 2, s - 4, s - 4);
+  });
+}
+
+export function concreteTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#c9c5bc';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(90,88,84,0.25)' : 'rgba(255,255,255,0.3)';
+      g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    g.strokeStyle = 'rgba(70,68,64,0.45)';
+    g.lineWidth = 4;
+    g.strokeRect(2, 2, s - 4, s - 4);
+  });
+}
+
+/** Office glass: blue tint, a warm lit room behind it, a white frame. */
+export function windowTexture() {
+  return canvasTex(128, (g, s) => {
+    const grad = g.createLinearGradient(0, 0, 0, s);
+    grad.addColorStop(0, '#bfe6ff');
+    grad.addColorStop(1, '#5aa7e0');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(255,214,120,0.55)';
+    g.fillRect(14, s * 0.55, s - 28, s * 0.3);
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    g.lineWidth = 10;
+    g.beginPath();
+    g.moveTo(20, 60);
+    g.lineTo(60, 20);
+    g.stroke();
+    g.strokeStyle = '#f4f4f4';
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, s - 10, s - 10);
+    g.fillStyle = '#f4f4f4';
+    g.fillRect(s / 2 - 3, 0, 6, s);
+  });
+}
+
+/** Terracotta roof tile. */
+export function tileTexture() {
+  const t = canvasTex(128, (g, s) => {
+    g.fillStyle = '#c1502e';
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 16) {
+      g.fillStyle = 'rgba(90,30,15,0.45)';
+      g.fillRect(0, y, s, 3);
+      for (let x = (y / 16) % 2 ? 0 : 8; x < s; x += 16) {
+        g.fillStyle = 'rgba(255,170,120,0.35)';
+        g.fillRect(x + 3, y + 4, 6, 10);
+      }
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  return t;
+}
+
 export function sandTexture() {
   return canvasTex(
     256,
