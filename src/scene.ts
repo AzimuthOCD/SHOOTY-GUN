@@ -1053,38 +1053,93 @@ export function render() {
 
 // ---------------------------------------------------------------- Texas star
 
-export const STAR_ARMS = 5;
-export const STAR_ARM_LEN = 2.7;
 export const PLATE_R = 0.6;
 
-/** The spinning star frame, painted gold. Built in its own local space,
- *  centred on the axle, lying in the x/y plane facing the camera. */
-export function makeStarMesh() {
+// Clamp geometry, measured along an arm from the part's pivot. The plate's tab slides
+// into the clamp; the clamp stops short of the plate's face, so nothing covers it.
+export const CLAMP_LEN = 0.44;
+export function clampSpan(reach: number) {
+  const c1 = reach - PLATE_R - 0.02;
+  return { c0: c1 - CLAMP_LEN, c1 };
+}
+
+const starGold = toon({ color: '#ffc21a' });
+const clampBlack = toon({ color: '#22232b' });
+const clampRed = toon({ color: '#d62839' });
+const pinSilver = toon({ color: '#c9ced8' });
+for (const m of [starGold, clampBlack, clampRed, pinSilver]) m.userData.shared = true;
+
+/** An empty group for one spinning part, added to the scene. */
+export function spinnerGroup() {
   const g = new THREE.Group();
-  const gold = toon({ color: '#ffc21a' });
-  const dark = toon({ color: '#3b1f4f' });
-  for (let i = 0; i < STAR_ARMS; i++) {
-    const a = Math.PI / 2 + (i / STAR_ARMS) * Math.PI * 2;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(STAR_ARM_LEN, 0.22, 0.16), gold);
-    arm.position.set((Math.cos(a) * STAR_ARM_LEN) / 2, (Math.sin(a) * STAR_ARM_LEN) / 2, 0);
-    arm.rotation.z = a;
-    arm.castShadow = true;
-    g.add(arm);
-    // Magnet cap on the tip: it overlaps the plate behind it and holds it on.
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 18), dark);
-    cap.rotation.x = Math.PI / 2;
-    cap.position.set(Math.cos(a) * STAR_ARM_LEN, Math.sin(a) * STAR_ARM_LEN, 0.1);
-    g.add(cap);
+  scene.add(g);
+  return g;
+}
+
+/** An arm from (ox, oy) at angle a, ending in a spring-pin clamp that holds a plate tab. */
+export function addArm(g: THREE.Object3D, ox: number, oy: number, a: number, reach: number) {
+  const { c0, c1 } = clampSpan(reach);
+  const arm = new THREE.Group();
+  arm.position.set(ox, oy, 0);
+  arm.rotation.z = a;
+  const len = c0 + 0.06;
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.16), starGold);
+  bar.position.x = len / 2;
+  bar.castShadow = true;
+  arm.add(bar);
+  // Clamp: black jaws front and back with a red edge, sandwiching the tab
+  const cl = c1 - c0;
+  for (const z of [0.1, -0.1]) {
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(cl + 0.02, 0.44, 0.04), clampRed);
+    edge.position.set(c0 + cl / 2, 0, z * 0.85);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(cl, 0.42, 0.05), clampBlack);
+    jaw.position.set(c0 + cl / 2 - 0.01, 0, z);
+    jaw.castShadow = true;
+    arm.add(edge, jaw);
   }
-  // Star-shaped hub plate over the middle
-  const hub = new THREE.Mesh(starGeometry(0.7, 0.32), gold);
+  // Spring pin through the jaws, and two bolts
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.36, 10), clampBlack);
+  pin.rotation.x = Math.PI / 2;
+  pin.position.set(c0 + 0.1, 0, 0.05);
+  const pinHead = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 10), pinSilver);
+  pinHead.rotation.x = Math.PI / 2;
+  pinHead.position.set(c0 + 0.1, 0, 0.26);
+  arm.add(pin, pinHead);
+  for (let k = 0; k < 3; k++) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 5, 12), pinSilver);
+    coil.position.set(c0 + 0.1, 0, 0.14 + k * 0.035);
+    arm.add(coil);
+  }
+  for (const y of [0.14, -0.14]) {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 8), pinSilver);
+    bolt.rotation.x = Math.PI / 2;
+    bolt.position.set(c1 - 0.1, y, 0.14);
+    arm.add(bolt);
+  }
+  g.add(arm);
+}
+
+/** Star-shaped hub over the pivot, with the axle bolt. */
+export function addHub(g: THREE.Object3D, size = 0.7) {
+  const hub = new THREE.Mesh(starGeometry(size, size * 0.46), starGold);
   hub.position.z = 0.1;
-  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 12), dark);
+  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 12), clampBlack);
   bolt.rotation.x = Math.PI / 2;
   bolt.position.z = 0.2;
   g.add(hub, bolt);
-  scene.add(g);
-  return g;
+}
+
+/** A long flat bar through the pivot (Polish star, propeller). */
+export function addBar(g: THREE.Object3D, half: number, thick = 0.32) {
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(half * 2, thick, 0.16), starGold);
+  bar.castShadow = true;
+  g.add(bar);
+  for (let x = -half + 0.25; x < half; x += 0.5) {
+    const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.04, 8), clampBlack);
+    rivet.rotation.x = Math.PI / 2;
+    rivet.position.set(x, thick * 0.25, 0.09);
+    g.add(rivet);
+  }
 }
 
 /** Steel post the star turns on. Visual only: the spinning arms pass through it. */
@@ -1115,7 +1170,10 @@ export function makePlateMesh(index: number) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(PLATE_R * 0.62, 0.035, 6, 28), rim);
   ring.position.z = 0.065;
   disc.castShadow = true;
-  g.add(disc, ring);
+  // The tab that slides into the arm's clamp (points back along -x toward the pivot)
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(CLAMP_LEN + 0.1, 0.2, 0.06), toon({ color: '#b8bec9' }));
+  tab.position.x = -(PLATE_R + CLAMP_LEN / 2 - 0.08);
+  g.add(disc, ring, tab);
   scene.add(g);
   return g;
 }

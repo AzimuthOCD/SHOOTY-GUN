@@ -28,12 +28,14 @@ import {
   render,
   resize,
   setRock,
-  makeStarMesh,
   makeStarPost,
   makePlateMesh,
-  STAR_ARMS,
-  STAR_ARM_LEN,
   PLATE_R,
+  clampSpan,
+  spinnerGroup,
+  addArm,
+  addHub,
+  addBar,
   updateCamera,
   setFraming,
   updateEffects,
@@ -181,8 +183,13 @@ interface Plate {
   attached: boolean;
   age: number;
 }
-let starRig: { anchor: RAPIER.RigidBody; body: RAPIER.RigidBody; mesh: THREE.Object3D; post: THREE.Object3D } | null =
-  null;
+/** A spinning steel target: a fixed anchor, one or more turning parts, and the post. */
+let starRig: {
+  anchor: RAPIER.RigidBody;
+  parts: { body: RAPIER.RigidBody; mesh: THREE.Object3D }[];
+  post: THREE.Object3D;
+  top: number;
+} | null = null;
 let plates: Plate[] = [];
 const plateByCollider = new Map<number, Plate>();
 const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with each other
@@ -190,7 +197,6 @@ const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with eac
 // plate pops off cleanly, so none of the ball's push ever reaches the star's arms.
 const PLATE_GROUP = (0x0004 << 16) | 0xfff9;
 const PLATE_T = 0.12;
-const PLATE_Z = -(0.08 + PLATE_T / 2 + 0.01); // behind the arm, held on by the arm tip
 const ballByCollider = new Map<number, Ball>();
 
 const gun = {
@@ -306,9 +312,11 @@ function clearWorld() {
   plates = [];
   plateByCollider.clear();
   if (starRig) {
-    world.removeRigidBody(starRig.body);
+    for (const part of starRig.parts) {
+      world.removeRigidBody(part.body);
+      disposeMesh(part.mesh);
+    }
     world.removeRigidBody(starRig.anchor);
-    disposeMesh(starRig.mesh);
     disposeMesh(starRig.post);
     starRig = null;
   }
@@ -369,12 +377,12 @@ function buildLevel(index: number) {
     }
   }
 
-  if (def.star) buildStar();
+  if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
   for (const st of def.structures ?? []) buildStructure(st);
 
   totalBlocks = blocks.length + plates.length;
   // Frame the camera on the tallest point of the level.
-  let top = def.star ? ROCK_TOP + 6.4 : ROCK_TOP;
+  let top = starRig ? starRig.top : ROCK_TOP;
   for (const b of blocks) {
     const box = new THREE.Box3().setFromObject(b.mesh);
     top = Math.max(top, box.max.y);
@@ -400,62 +408,106 @@ function zQuat(angle: number) {
   return { x: 0, y: 0, z: Math.sin(angle / 2), w: Math.cos(angle / 2) };
 }
 
-function buildStar() {
-  const axle = new THREE.Vector3(0, ROCK_TOP + 3.6, ROCK_Z);
-  const anchor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(axle.x, axle.y, axle.z));
+const faceCamera = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // cylinder axis y -> z
+const ID_Q = { x: 0, y: 0, z: 0, w: 1 };
+
+/** A turning part on a revolute joint about z. */
+function spinPart(pos: THREE.Vector3, parent: RAPIER.RigidBody, parentLocal: { x: number; y: number; z?: number }) {
   const body = world.createRigidBody(
-    RAPIER.RigidBodyDesc.dynamic().setTranslation(axle.x, axle.y, axle.z).setAngularDamping(0.2).setCanSleep(false),
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setAngularDamping(0.2).setCanSleep(false),
   );
-  const angles = Array.from({ length: STAR_ARMS }, (_, i) => Math.PI / 2 + (i / STAR_ARMS) * Math.PI * 2);
-  for (const a of angles) {
-    world.createCollider(
-      // The arm you can hit stops where its plate starts: the tip over the plate is only the
-      // magnet cap, so a plate shot never touches the arm.
-      RAPIER.ColliderDesc.cuboid((STAR_ARM_LEN - PLATE_R) / 2, 0.11, 0.08)
-        .setTranslation((Math.cos(a) * (STAR_ARM_LEN - PLATE_R)) / 2, (Math.sin(a) * (STAR_ARM_LEN - PLATE_R)) / 2, 0)
-        .setRotation(zQuat(a))
-        .setDensity(4)
-        .setCollisionGroups(STAR_GROUP),
-      body,
-    );
-  }
-  world.createCollider(RAPIER.ColliderDesc.ball(0.35).setDensity(4).setCollisionGroups(STAR_GROUP), body);
   world.createImpulseJoint(
-    RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
-    anchor,
+    RAPIER.JointData.revolute({ x: parentLocal.x, y: parentLocal.y, z: parentLocal.z ?? 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
+    parent,
     body,
     true,
   );
-  starRig = { anchor, body, mesh: makeStarMesh(), post: makeStarPost(axle) };
-  starRig.mesh.position.copy(axle);
+  const mesh = spinnerGroup();
+  starRig!.parts.push({ body, mesh });
+  return { body, mesh, pos };
+}
 
-  // Plates: heavy discs welded to the arm tips, faces toward the gun.
-  const faceCamera = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // cylinder axis y -> z
-  angles.forEach((a, i) => {
-    const local = { x: Math.cos(a) * STAR_ARM_LEN, y: Math.sin(a) * STAR_ARM_LEN, z: PLATE_Z };
-    const pb = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(axle.x + local.x, axle.y + local.y, axle.z + local.z)
-        .setCanSleep(false),
-    );
-    const col = world.createCollider(
-      RAPIER.ColliderDesc.cylinder(PLATE_T / 2, PLATE_R)
-        .setRotation(faceCamera)
-        .setDensity(4)
-        .setFriction(0.5)
-        .setCollisionGroups(PLATE_GROUP),
-      pb,
-    );
-    const joint = world.createImpulseJoint(
-      RAPIER.JointData.fixed(local, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }),
-      body,
-      pb,
-      true,
-    );
-    const plate: Plate = { body: pb, mesh: makePlateMesh(i), joint, attached: true, age: 0 };
-    plates.push(plate);
-    plateByCollider.set(col.handle, plate);
-  });
+/** An arm from (ox, oy) on a part, at angle a, with a plate clamped at `reach`. */
+function armWithPlate(part: { body: RAPIER.RigidBody; mesh: THREE.Object3D; pos: THREE.Vector3 }, ox: number, oy: number, a: number, reach: number) {
+  const { c0, c1 } = clampSpan(reach);
+  const dx = Math.cos(a);
+  const dy = Math.sin(a);
+  // You can hit the arm and its clamp; they end where the plate begins.
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(c0 / 2, 0.11, 0.08)
+      .setTranslation(ox + (dx * c0) / 2, oy + (dy * c0) / 2, 0)
+      .setRotation(zQuat(a))
+      .setDensity(4)
+      .setCollisionGroups(STAR_GROUP),
+    part.body,
+  );
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid((c1 - c0) / 2, 0.21, 0.12)
+      .setTranslation(ox + (dx * (c0 + c1)) / 2, oy + (dy * (c0 + c1)) / 2, 0)
+      .setRotation(zQuat(a))
+      .setDensity(4)
+      .setCollisionGroups(STAR_GROUP),
+    part.body,
+  );
+  addArm(part.mesh, ox, oy, a, reach);
+
+  // The plate: a steel disc whose tab sits in the clamp, held by the spring pin.
+  const local = { x: ox + dx * reach, y: oy + dy * reach, z: 0 };
+  const pb = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(part.pos.x + local.x, part.pos.y + local.y, part.pos.z)
+      .setRotation(zQuat(a))
+      .setCanSleep(false),
+  );
+  world.createCollider(
+    RAPIER.ColliderDesc.cylinder(PLATE_T / 2, PLATE_R).setRotation(faceCamera).setDensity(4).setFriction(0.5).setCollisionGroups(PLATE_GROUP),
+    pb,
+  );
+  const joint = world.createImpulseJoint(RAPIER.JointData.fixed(local, zQuat(a), { x: 0, y: 0, z: 0 }, ID_Q), part.body, pb, true);
+  plates.push({ body: pb, mesh: makePlateMesh(plates.length), joint, attached: true, age: 0 });
+}
+
+/** Texas star, Polish star or propeller: steel plates clamped to arms that turn on an axle. */
+function buildSpinner(kind: 'texas' | 'polish' | 'propeller') {
+  const axleY = ROCK_TOP + (kind === 'propeller' ? 3.95 : 3.6);
+  const axle = new THREE.Vector3(0, axleY, ROCK_Z);
+  const anchor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(axle.x, axle.y, axle.z));
+  starRig = { anchor, parts: [], post: makeStarPost(axle), top: axleY };
+  const main = spinPart(axle, anchor, { x: 0, y: 0 });
+
+  if (kind === 'texas') {
+    const R = 2.7;
+    world.createCollider(RAPIER.ColliderDesc.ball(0.35).setDensity(4).setCollisionGroups(STAR_GROUP), main.body);
+    addHub(main.mesh);
+    for (let i = 0; i < 5; i++) armWithPlate(main, 0, 0, Math.PI / 2 + (i / 5) * Math.PI * 2, R);
+    starRig.top = axleY + R + PLATE_R;
+  } else if (kind === 'polish') {
+    // A long bar with plates clamped above and below it
+    const half = 3.1;
+    const R = 1.12;
+    world.createCollider(RAPIER.ColliderDesc.cuboid(half, 0.16, 0.08).setDensity(4).setCollisionGroups(STAR_GROUP), main.body);
+    addBar(main.mesh, half);
+    addHub(main.mesh, 0.45);
+    for (const x of [-2.7, -1.3, 1.3, 2.7]) armWithPlate(main, x, 0, Math.PI / 2, R);
+    for (const x of [-2.0, -0.6, 0.6, 2.0]) armWithPlate(main, x, 0, -Math.PI / 2, R);
+    starRig.top = axleY + R + PLATE_R;
+  } else {
+    // Propeller: a bar spinning on the post, with a little three-plate star turning on each end
+    const half = 1.75;
+    const R = 1.25;
+    world.createCollider(RAPIER.ColliderDesc.cuboid(half, 0.16, 0.08).setDensity(4).setCollisionGroups(STAR_GROUP), main.body);
+    addBar(main.mesh, half);
+    addHub(main.mesh, 0.5);
+    [-1, 1].forEach((side, k) => {
+      const pos = new THREE.Vector3(axle.x + side * half, axle.y, axle.z + 0.3);
+      // Sits just in front of the main bar so the two never overlap
+      const sub = spinPart(pos, main.body, { x: side * half, y: 0, z: 0.3 });
+      world.createCollider(RAPIER.ColliderDesc.ball(0.25).setDensity(4).setCollisionGroups(STAR_GROUP), sub.body);
+      addHub(sub.mesh, 0.4);
+      for (let i = 0; i < 3; i++) armWithPlate(sub, 0, 0, Math.PI / 2 + k * (Math.PI / 3) + (i / 3) * Math.PI * 2, R);
+    });
+    starRig.top = axleY + R + PLATE_R + 0.2;
+  }
 }
 
 /** A hit plate unclips off the back of its arm like a magnet letting go. The star
@@ -944,7 +996,8 @@ function startLevel() {
   show(pauseScreen, false);
   show(winScreen, false);
   show(loseScreen, false);
-  toast(getLevel(levelIndex).star ? 'TEXAS STAR! TOP PLATE FIRST' : `LEVEL ${levelIndex + 1}`);
+  const sp = getLevel(levelIndex).star;
+  toast(sp === 'polish' ? 'POLISH STAR!' : sp === 'propeller' ? 'PROPELLER!' : sp ? 'TEXAS STAR! TOP PLATE FIRST' : `LEVEL ${levelIndex + 1}`);
 }
 
 function goHome() {
@@ -1316,8 +1369,10 @@ function step(dt: number) {
         const v = b.body.linvel();
         return Math.hypot(v.x, v.y, v.z) > 0.25;
       });
-      const av = starRig?.body.angvel();
-      const spinning = !!av && Math.hypot(av.x, av.y, av.z) > 0.3;
+      const spinning = !!starRig && starRig.parts.some((pt) => {
+        const av = pt.body.angvel();
+        return Math.hypot(av.x, av.y, av.z) > 0.3;
+      });
       loseSettled = moving || spinning ? 0 : loseSettled + dt;
       if (loseSettled > 1.2 || loseWait > 6) lose();
     }
@@ -1351,11 +1406,11 @@ function step(dt: number) {
       p.body.setEnabled(false);
     }
   }
-  if (starRig) {
-    const t = starRig.body.translation();
-    const r = starRig.body.rotation();
-    starRig.mesh.position.set(t.x, t.y, t.z);
-    starRig.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  for (const part of starRig?.parts ?? []) {
+    const t = part.body.translation();
+    const r = part.body.rotation();
+    part.mesh.position.set(t.x, t.y, t.z);
+    part.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
   for (const p of plates) {
     if (!p.mesh.parent) continue;
@@ -1451,7 +1506,7 @@ void boot();
           const t = p.body.translation();
           return { x: t.x, y: t.y, z: t.z };
         }),
-      starSpin: starRig ? starRig.body.angvel().z : 0,
+      starSpin: starRig ? starRig.parts[0].body.angvel().z : 0,
     };
   },
   wake: wakeAll,

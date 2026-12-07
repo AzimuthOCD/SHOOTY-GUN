@@ -24,9 +24,10 @@ export interface LevelDef {
   /** Rock width for structure levels (block levels size the rock from the rows). */
   width?: number;
   structures?: Structure[];
-  /** A Texas star: five weighted plates on a spinning star. Hit a plate and it
-   *  drops off; the leftover weight spins the star unless the gap is on top. */
-  star?: boolean;
+  /** A spinning steel target. Texas star: five plates on a star. Polish star: a bar with
+   *  plates above and below. Propeller: a bar with a little star turning on each end.
+   *  Hit a plate and it unclips; the weight left decides how it all spins. */
+  star?: true | 'texas' | 'polish' | 'propeller';
 }
 
 export const LEVELS: LevelDef[] = [
@@ -56,6 +57,7 @@ export const LEVELS: LevelDef[] = [
   { ammo: 16, depth: 2, rows: ['..C..', '..G..', '.CTC.', '.CGC.', '.CCC.', 'CCCCC', 'CCCCC'] },
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
   { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
+  { ammo: 12, depth: 1, rows: [], star: 'polish' },
   { ammo: 16, depth: 2, rows: ['.S.', 'SSS', 'CCC', 'CTC', 'CCC', 'SCS', 'SSS'] },
   { ammo: 18, depth: 2, rows: ['B.B.B', 'C.C.C', 'CGCGC', 'CCCCC', 'CCTCC', 'CCCCC'] },
   {
@@ -70,6 +72,7 @@ export const LEVELS: LevelDef[] = [
   },
   { ammo: 20, depth: 2, rows: ['..T..', '.CCC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
   { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
+  { ammo: 10, depth: 1, rows: [], star: 'propeller' },
   { ammo: 18, depth: 2, rows: ['.O.O.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
   // Downtown
   {
@@ -100,7 +103,11 @@ function mulberry32(seed: number) {
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
   // Every fourth endless level is a Texas star, with a little less ammo each lap.
-  if (index % 4 === 2) return { ammo: Math.max(6, 9 - Math.floor((index - 14) / 8)), depth: 1, rows: [], star: true };
+  if (index % 4 === 2) {
+    const kind = (['texas', 'polish', 'propeller'] as const)[Math.floor(index / 4) % 3];
+    const plates = kind === 'texas' ? 5 : kind === 'polish' ? 8 : 6;
+    return { ammo: plates + Math.max(2, 5 - Math.floor((index - 14) / 8)), depth: 1, rows: [], star: kind };
+  }
   const rnd = mulberry32(index * 9973 + 17);
   // Every fourth endless level is a bit of town.
   if (index % 4 === 0) {
