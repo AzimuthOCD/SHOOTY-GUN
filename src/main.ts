@@ -28,6 +28,8 @@ import {
   render,
   resize,
   setRock,
+  dentBlock,
+  bruiseBlock,
   makeRope,
   setRope,
   addBridgePost,
@@ -113,6 +115,26 @@ const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof
 };
 
 
+// How much battering each kind takes before it breaks apart. A solid full-speed hit
+// is worth about 3, so wrapping paper gives out on the second, adobe and steel hold longer.
+const TOUGHNESS: Record<BlockKind, number> = {
+  crate: 5,
+  plank: 4.5,
+  stone: 9,
+  glass: 1,
+  barrel: 6,
+  tnt: 1,
+  pillar: 7,
+  snowball: 1,
+  roof: 4.5,
+  house: 9,
+  office: 10,
+  tower: 10,
+  wallpanel: 4,
+  steel: 12,
+  shingle: 5,
+};
+
 // Every target is this much heavier than its base density, so a heavy iron ball
 // shoves solid blocks instead of swatting cardboard boxes.
 const TARGET_WEIGHT = 2.5;
@@ -131,6 +153,8 @@ interface Block {
   prevSpeed: number;
   spawn: THREE.Vector3;
   lastSound: number;
+  /** How battered it is; it breaks apart at TOUGHNESS[kind]. */
+  damage: number;
 }
 
 interface Ball {
@@ -143,6 +167,8 @@ interface Ball {
   dead: boolean;
   prevSpeed: number;
   lastKick: number;
+  /** Blocks this ball has already dented: a ball rattling against one block is one hit. */
+  battered: Set<Block>;
 }
 
 interface PendingBlast {
@@ -265,7 +291,7 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
-  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0 };
+  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0, damage: 0 };
   blocks.push(b);
   blockByCollider.set(collider.handle, b);
   return b;
@@ -858,6 +884,39 @@ function explode(bl: PendingBlast) {
   wakeAll();
 }
 
+const qInv = new THREE.Quaternion();
+/** A ball hit dents the block where it landed, scuffs it, and breaks it once it's taken enough. */
+function batter(b: Block, ball: Ball, impact: number) {
+  if (ball.battered.has(b)) return;
+  ball.battered.add(b);
+  const dmg = THREE.MathUtils.clamp((impact - 6) / 14, 0, 3) * (ball.r > BALL_R ? 2 : 1);
+  if (dmg <= 0.05) return;
+  b.damage += dmg;
+  if (b.damage >= TOUGHNESS[b.kind] && !BREAKS[b.kind] && b.kind !== 'tnt') {
+    removeBlock(b, 'poof');
+    return;
+  }
+  // Where the ball touched, in the block's own frame.
+  const t = b.body.translation();
+  const r = b.body.rotation();
+  qInv.set(r.x, r.y, r.z, r.w).invert();
+  const local = v3(ball.body).sub(new THREE.Vector3(t.x, t.y, t.z)).applyQuaternion(qInv);
+  const [w, h, d] = b.mesh.userData.size as number[];
+  const round = b.kind === 'barrel' || b.kind === 'pillar';
+  const half = new THREE.Vector3(w / 2, h / 2, round ? w / 2 : d / 2);
+  const surf = local.clone().clamp(half.clone().negate(), half);
+  const inward = surf.clone().sub(local);
+  if (inward.lengthSq() < 1e-6) {
+    // The ball sank in: push in along the face it's nearest.
+    const ax = (['x', 'y', 'z'] as const).reduce((m, k) => (Math.abs(local[k]) / half[k] > Math.abs(local[m]) / half[m] ? k : m));
+    inward.set(0, 0, 0)[ax] = -Math.sign(local[ax]) || -1;
+    surf[ax] = Math.sign(local[ax]) * half[ax];
+  }
+  inward.normalize();
+  dentBlock(b.mesh, b.kind, surf, inward, 0.06 + 0.07 * dmg, ball.r * (1 + 0.25 * dmg));
+  bruiseBlock(b.mesh, 0.07 * dmg);
+}
+
 let impactsThisFrame = 0;
 let impactFrame = -1;
 function impactSound(b: Block, impact: number) {
@@ -901,8 +960,9 @@ function handleCollisions() {
         if (ball.bomb) {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
-        } else if (otherBlock) {
+        } else if (otherBlock && !otherBlock.dead) {
           sfx.hit(impact / 10, HIT_MAT[otherBlock.kind]);
+          batter(otherBlock, ball, impact);
           // Feel the hit: a small kick of the camera and chips of whatever it struck.
           if (impact > 12 && time - ball.lastKick > 0.12) {
             ball.lastKick = time;
@@ -1003,6 +1063,7 @@ function fire() {
       dead: false,
       prevSpeed: BALL_SPEED,
       lastKick: -1,
+      battered: new Set(),
     };
     ball.mesh.position.copy(start);
     balls.push(ball);

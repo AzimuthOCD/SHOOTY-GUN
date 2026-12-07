@@ -841,6 +841,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
       mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map }));
     }
   }
+  mesh.userData.size = [w, h, d];
   mesh.castShadow = kind !== 'glass';
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -849,6 +850,8 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
 
 export function disposeMesh(mesh: THREE.Object3D) {
   scene.remove(mesh);
+  // Dented blocks have a geometry of their own; everything else shares one.
+  if (mesh.userData.ownGeo) (mesh as THREE.Mesh).geometry.dispose();
   mesh.traverse((o) => {
     const m = (o as THREE.Mesh).material;
     if (!m) return;
@@ -1315,4 +1318,85 @@ export function makePlateMesh(index: number) {
   g.add(disc, ring, tab);
   scene.add(g);
   return g;
+}
+
+// ---------------------------------------------------------------- dents and damage
+
+/** A box with a vertex every ~0.1 across each face so it can be dented, its corners
+ *  rounded the same way RoundedBoxGeometry does it. */
+function dentableBox(w: number, h: number, d: number) {
+  const seg = (n: number) => Math.max(4, Math.min(24, Math.round(n / 0.1)));
+  const g = new THREE.BoxGeometry(w, h, d, seg(w), seg(h), seg(d));
+  const r = Math.min(0.08, h * 0.3, w / 2, d / 2);
+  const inner = new THREE.Vector3(w / 2 - r, h / 2 - r, d / 2 - r);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    c.set(
+      THREE.MathUtils.clamp(v.x, -inner.x, inner.x),
+      THREE.MathUtils.clamp(v.y, -inner.y, inner.y),
+      THREE.MathUtils.clamp(v.z, -inner.z, inner.z),
+    );
+    v.sub(c);
+    if (v.lengthSq() > 1e-10) v.setLength(r);
+    v.add(c);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Swaps a block's shared geometry for its own finer one, the first time it gets hit. */
+function ownGeometry(mesh: THREE.Mesh, kind: BlockKind): boolean {
+  if (mesh.userData.ownGeo) return true;
+  const [w, h, d] = mesh.userData.size as number[];
+  let g: THREE.BufferGeometry;
+  if (kind === 'barrel' || kind === 'pillar') {
+    g = new THREE.CylinderGeometry(w / 2, w / 2, h, kind === 'barrel' ? 24 : 20, Math.max(4, Math.round(h / 0.1)));
+  } else if (kind === 'roof' || kind === 'shingle' || kind === 'snowball') {
+    return false;
+  } else {
+    g = dentableBox(w, h, d);
+  }
+  mesh.geometry = g;
+  mesh.userData.ownGeo = true;
+  return true;
+}
+
+const dv = new THREE.Vector3();
+/** Pushes a round dent into a block. `at` and `inward` are in the block's own frame. */
+export function dentBlock(mesh: THREE.Mesh, kind: BlockKind, at: THREE.Vector3, inward: THREE.Vector3, depth: number, radius: number) {
+  if (!ownGeometry(mesh, kind)) return;
+  const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+  const [w, h, d] = mesh.userData.size as number[];
+  // Never punch more than a third of the way through.
+  const maxIn = Math.min(w, h, d) * 0.33;
+  for (let i = 0; i < pos.count; i++) {
+    dv.fromBufferAttribute(pos, i);
+    const dist = dv.distanceTo(at);
+    if (dist >= radius) continue;
+    const f = 1 - (dist / radius) ** 2;
+    dv.addScaledVector(inward, Math.min(maxIn, depth) * f * f);
+    pos.setXYZ(i, dv.x, dv.y, dv.z);
+  }
+  pos.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+}
+
+/** Scuffs a block a shade darker. Shared materials get copied first so only this block changes. */
+export function bruiseBlock(mesh: THREE.Mesh, amount: number) {
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const fresh = mats.map((m) => {
+    if (!m.userData.shared) return m;
+    const c = m.clone();
+    c.userData = {};
+    return c;
+  });
+  mesh.material = Array.isArray(mesh.material) ? fresh : fresh[0];
+  for (const m of fresh) {
+    const mm = m as THREE.MeshToonMaterial;
+    if (mm.color) mm.color.multiplyScalar(Math.max(0.6, 1 - amount));
+  }
 }
