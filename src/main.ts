@@ -28,7 +28,10 @@ import {
   render,
   resize,
   setRock,
-  addBridgeRails,
+  makeRope,
+  setRope,
+  addBridgePost,
+  makeSlat,
   makeStairs,
   addStep,
   makeStarPost,
@@ -157,6 +160,16 @@ setSoundEnabled(saveData.sound);
 let world: RAPIER.World;
 let events: RAPIER.EventQueue;
 let rockBodies: RAPIER.RigidBody[] = [];
+
+/** A rope bridge: slats hung on rope joints between two rocks. */
+interface RopeBridge {
+  slats: { body: RAPIER.RigidBody; mesh: THREE.Mesh }[];
+  /** Ropes under the slats: these carry the load, and a blast can snap them. */
+  deck: { mesh: THREE.Mesh; a: () => THREE.Vector3; b: () => THREE.Vector3; joint: RAPIER.ImpulseJoint | null }[];
+  /** Hand ropes along the top, just for looks. hand[i] spans the same gap as deck[i]. */
+  hand: { mesh: THREE.Mesh; a: () => THREE.Vector3; b: () => THREE.Vector3 }[];
+}
+let ropeBridges: RopeBridge[] = [];
 /** Blocks below this height have fallen off every rock. */
 let fallY = ROCK_TOP - 1.2;
 
@@ -317,6 +330,14 @@ function clearWorld() {
     world.removeRigidBody(b.body);
     disposeMesh(b.mesh);
   }
+  for (const br of ropeBridges) {
+    for (const sl of br.slats) {
+      world.removeRigidBody(sl.body);
+      disposeMesh(sl.mesh);
+    }
+    for (const r of [...br.deck, ...br.hand]) disposeMesh(r.mesh);
+  }
+  ropeBridges = [];
   for (const r of rockBodies) world.removeRigidBody(r);
   rockBodies = [];
   for (const p of plates) {
@@ -398,12 +419,151 @@ function platformTop(p: Platform): Top {
   };
 }
 
-const BRIDGE_T = 0.22;
-const BRIDGE_LIP = 0.35;
+const SLAT_T = 0.12;
+const RAIL_H = 0.62;
 
-/** Joins two rocks. Level: a heavy wooden deck resting on both edges that you can
- *  knock out, with blocks on it. Climbing: fixed stone stairs. */
-function buildBridge(a: Top, b: Top, br: Bridge) {
+/** A rope bridge: an odd number of slats hanging in a sagging curve, each tied to the
+ *  next by a rope at either side, the end ones tied to the rocks. It sags under load,
+ *  swings when you hit it, and a blast can snap it. */
+function buildRopeBridge(
+  n: Top,
+  f: Top,
+  nBody: RAPIER.RigidBody,
+  fBody: RAPIER.RigidBody,
+  alongX: boolean,
+  e0: number,
+  e1: number,
+  across: number,
+  width: number,
+  br: Bridge,
+) {
+  const span = Math.abs(e1 - e0);
+  const count = Math.max(5, Math.round(span / 0.45)) | 1;
+  const sag = 0.12 + span * 0.1;
+  const top = n.y - SLAT_T / 2;
+  const hw = width / 2 - 0.05;
+  // World point on the curve at t (0 = near rock edge, 1 = far), `side` across, `lift` up.
+  const at = (t: number, side = 0, lift = 0) => {
+    const u = e0 + (e1 - e0) * t;
+    const y = top - 4 * sag * t * (1 - t) + lift;
+    return alongX ? new THREE.Vector3(u, y, across + side) : new THREE.Vector3(across + side, y, u);
+  };
+  // Slat axes: "along" runs from the near rock to the far one.
+  const alongAxis = alongX ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, -1);
+  const L = (a: number, upY: number, side: number) => (alongX ? new THREE.Vector3(a, upY, side) : new THREE.Vector3(side, upY, -a));
+  const chord = at(0).distanceTo(at(1 / count));
+  const half = (chord * 0.9) / 2;
+  const sx = alongX ? half * 2 : width;
+  const sz = alongX ? width : half * 2;
+
+  const rb: RopeBridge = { slats: [], deck: [], hand: [] };
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const c = at(t);
+    const tangent = at(t + 0.001).sub(at(t - 0.001)).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(alongAxis, tangent);
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(c.x, c.y, c.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setLinearDamping(0.15)
+        .setAngularDamping(0.6),
+    );
+    world.createCollider(RAPIER.ColliderDesc.cuboid(sx / 2, SLAT_T / 2, sz / 2).setDensity(7).setFriction(0.9), body);
+    const mesh = makeSlat(sx, SLAT_T, sz, (sd) => L(0, SLAT_T / 2, sd * hw), RAIL_H);
+    mesh.position.copy(c);
+    mesh.quaternion.copy(q);
+    rb.slats.push({ body, mesh });
+  }
+
+  // A point on slat i in its own frame, as world space follows it around.
+  const onSlat = (i: number, local: THREE.Vector3) => () => rb.slats[i].mesh.localToWorld(local.clone());
+  const fixedPt = (p: THREE.Vector3) => () => p;
+  const bodyLocal = (body: RAPIER.RigidBody, w: THREE.Vector3) => {
+    const tr = body.translation();
+    return { x: w.x - tr.x, y: w.y - tr.y, z: w.z - tr.z };
+  };
+  // Posts on each rock edge hold the ends of the ropes.
+  for (const [t, side] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+    const p = at(t, side * (hw + 0.04));
+    addBridgePost(p.x, p.y - 0.25, p.z, RAIL_H + 0.45);
+  }
+  for (let i = 0; i <= count; i++) {
+    for (const sd of [-1, 1]) {
+      // Deck rope: from the far end of slat i-1 (or the near rock) to the near end of slat i (or the far rock).
+      const aLocal = L(half, 0, sd * hw);
+      const bLocal = L(-half, 0, sd * hw);
+      const aWorld = i === 0 ? at(0, sd * hw) : rb.slats[i - 1].mesh.localToWorld(aLocal.clone());
+      const bWorld = i === count ? at(1, sd * hw) : rb.slats[i].mesh.localToWorld(bLocal.clone());
+      const body1 = i === 0 ? nBody : rb.slats[i - 1].body;
+      const body2 = i === count ? fBody : rb.slats[i].body;
+      const anchor1 = i === 0 ? bodyLocal(nBody, aWorld) : aLocal;
+      const anchor2 = i === count ? bodyLocal(fBody, bWorld) : bLocal;
+      const joint = world.createImpulseJoint(RAPIER.JointData.rope(aWorld.distanceTo(bWorld) + 0.01, anchor1, anchor2), body1, body2, true);
+      rb.deck.push({
+        mesh: makeRope(),
+        a: i === 0 ? fixedPt(aWorld) : onSlat(i - 1, aLocal),
+        b: i === count ? fixedPt(bWorld) : onSlat(i, bLocal),
+        joint,
+      });
+      // Hand rope along the tops of the hangers.
+      const ha = L(0, SLAT_T / 2 + RAIL_H, sd * hw);
+      rb.hand.push({
+        mesh: makeRope(),
+        a: i === 0 ? fixedPt(at(0, sd * (hw + 0.04), RAIL_H + 0.1)) : onSlat(i - 1, ha),
+        b: i === count ? fixedPt(at(1, sd * (hw + 0.04), RAIL_H + 0.1)) : onSlat(i, ha),
+      });
+    }
+  }
+  ropeBridges.push(rb);
+  syncRopes();
+
+  if (br.rows?.length) {
+    const mid = at(0.5, 0, SLAT_T / 2 + 0.005);
+    buildRows({ x: mid.x, y: mid.y, z: mid.z, w: 1, d: 1 }, br.rows, 1);
+  }
+}
+
+/** Moves slat meshes to their bodies and redraws every rope. */
+function syncRopes() {
+  for (const rb of ropeBridges) {
+    for (const sl of rb.slats) {
+      const t = sl.body.translation();
+      const r = sl.body.rotation();
+      sl.mesh.position.set(t.x, t.y, t.z);
+      sl.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      sl.mesh.updateMatrixWorld();
+    }
+    for (const r of [...rb.deck, ...rb.hand]) if (r.mesh.visible) setRope(r.mesh, r.a(), r.b());
+  }
+}
+
+/** A blast snaps any bridge rope close to it, and shoves the slats. */
+function blastBridges(pos: THREE.Vector3, radius: number, power: number) {
+  for (const rb of ropeBridges) {
+    rb.deck.forEach((d, i) => {
+      if (!d.joint) return;
+      const mid = d.a().add(d.b()).multiplyScalar(0.5);
+      if (mid.distanceTo(pos) > radius * 0.75) return;
+      world.removeImpulseJoint(d.joint, true);
+      d.joint = null;
+      d.mesh.visible = false;
+      rb.hand[i].mesh.visible = false;
+      burst(mid, '#c9a36b', 6, 4, 0.12);
+    });
+    for (const sl of rb.slats) {
+      const dir = v3(sl.body).sub(pos);
+      const d = dir.length();
+      if (d > radius) continue;
+      const k = (1 - d / radius) * sl.body.mass();
+      dir.normalize();
+      sl.body.applyImpulse({ x: dir.x * power * k, y: (dir.y * power + 3) * k, z: dir.z * power * k }, true);
+    }
+  }
+}
+
+/** Joins two rocks. Level: a rope bridge, maybe with blocks on it. Climbing: fixed stone stairs. */
+function buildBridge(a: Top, b: Top, br: Bridge, bodyA: RAPIER.RigidBody, bodyB: RAPIER.RigidBody) {
   const gapX = Math.abs(a.x - b.x) - (a.w + b.w) / 2;
   const gapZ = Math.abs(a.z - b.z) - (a.d + b.d) / 2;
   const alongX = gapX >= gapZ;
@@ -412,25 +572,13 @@ function buildBridge(a: Top, b: Top, br: Bridge) {
   const e0 = alongX ? n.x + n.w / 2 : n.z - n.d / 2;
   const e1 = alongX ? f.x - f.w / 2 : f.z + f.d / 2;
   const span = Math.abs(e1 - e0);
-  const mid = (e0 + e1) / 2;
   // Run down the middle of where the two rocks overlap side to side.
   const lo0 = alongX ? Math.max(n.z - n.d / 2, f.z - f.d / 2) : Math.max(n.x - n.w / 2, f.x - f.w / 2);
   const hi0 = alongX ? Math.min(n.z + n.d / 2, f.z + f.d / 2) : Math.min(n.x + n.w / 2, f.x + f.w / 2);
   const across = hi0 > lo0 ? (lo0 + hi0) / 2 : alongX ? (n.z + f.z) / 2 : (n.x + f.x) / 2;
   const width = THREE.MathUtils.clamp(hi0 - lo0 - 0.5, 1.1, 1.6);
   if (Math.abs(n.y - f.y) < 0.05) {
-    const len = span + BRIDGE_LIP * 2;
-    const y = n.y + BRIDGE_T / 2 + 0.005;
-    const deck = alongX
-      ? addBlock('plank', mid, y, across, len, BRIDGE_T, width)
-      : addBlock('plank', across, y, mid, width, BRIDGE_T, len);
-    addBridgeRails(deck.mesh, alongX ? len : width, alongX ? width : len, alongX);
-    if (br.rows?.length) {
-      const top: Top = alongX
-        ? { x: mid, y: y + BRIDGE_T / 2, z: across, w: len, d: width }
-        : { x: across, y: y + BRIDGE_T / 2, z: mid, w: width, d: len };
-      buildRows(top, br.rows, 1);
-    }
+    buildRopeBridge(n, f, n === a ? bodyA : bodyB, n === a ? bodyB : bodyA, alongX, e0, e1, across, width, br);
     return;
   }
   // Stairs: steps from the near rock's top to the far one, landing a little onto each.
@@ -480,7 +628,7 @@ function buildLevel(index: number) {
     buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
     for (const st of p.structures ?? []) buildStructure(tops[i], st);
   });
-  for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br);
+  for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
 
@@ -680,6 +828,7 @@ function explode(bl: PendingBlast) {
   for (const pl of plates) {
     if (pl.attached && v3(pl.body).distanceTo(pos) < radius) dropPlate(pl);
   }
+  blastBridges(pos, radius, power);
   for (const b of [...blocks]) {
     if (b.dead) continue;
     const p = v3(b.body);
@@ -1538,6 +1687,7 @@ function step(dt: number) {
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
+  syncRopes();
 
   updateEffects(dt, time);
   updateCamera(dt);

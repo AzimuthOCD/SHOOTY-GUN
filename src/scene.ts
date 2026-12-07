@@ -74,6 +74,9 @@ export function viewSize() {
 // (vertical angle) so the whole tower and the gun fit on any screen shape.
 const MIN_H_FOV = 46;
 const MIN_V_FOV = 50;
+// Past this the picture bends at the edges like a fisheye, so the camera backs up instead.
+const MAX_V_FOV = 60;
+const MAX_FRAME_FOV = 64;
 
 export function resize() {
   const { w, h } = viewSize();
@@ -86,7 +89,7 @@ export function resize() {
   const vForWidth = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(MIN_H_FOV) / 2) / aspect));
   // Very wide screens (phones on their side) get a little extra height for the HUD.
   const minV = aspect > 1.9 ? MIN_V_FOV + 1 : MIN_V_FOV;
-  baseFov = Math.min(88, Math.max(minV, vForWidth));
+  baseFov = Math.min(MAX_V_FOV, Math.max(minV, vForWidth));
   camera.fov = baseFov + frameNow;
   camera.updateProjectionMatrix();
   updateFraming();
@@ -103,43 +106,56 @@ export function addShake(amount: number) {
   shake = Math.max(shake, amount);
 }
 
-// Big levels: the view widens until the whole layout fits, with its top clear
-// of the HUD. The camera itself stays put behind the gun.
+// Big levels and tall screens: the camera backs up (and only then widens a little)
+// until the whole layout fits with its top clear of the HUD.
 let frameTarget = 0;
 let frameNow = 0;
 let baseFov = 50;
-let frameBox: THREE.Box3 | null = null;
+// Until a level sets it, frame a typical small tower.
+let frameBox: THREE.Box3 | null = new THREE.Box3(new THREE.Vector3(-2.8, ROCK_TOP - 0.6, ROCK_Z - 1.2), new THREE.Vector3(2.8, ROCK_TOP + 4, ROCK_Z + 1.2));
 // Deep levels: the camera rises so you can see the back rocks over the front ones.
 let liftTarget = 0;
 let liftNow = 0;
+let dollyTarget = 0;
+let dollyNow = 0;
 const camPos = new THREE.Vector3();
-function camAt(lift: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3) {
-  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8, CAM_POS.z + lift * 0.9);
-  look.set(CAM_LOOK.x, CAM_LOOK.y + extra * 0.05 - lift * 0.3, CAM_LOOK.z);
+function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3) {
+  // Upright screens have spare height: tip the view down so the level sits higher, not under a sky.
+  const tilt = Math.min(2.4, Math.max(0, 1 / camera.aspect - 1) * 2) * Math.max(0, 1 - dolly / 5);
+  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8 + dolly * 0.3, CAM_POS.z + lift * 0.9 + dolly);
+  look.set(CAM_LOOK.x, CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt, CAM_LOOK.z);
 }
 const probeLook = new THREE.Vector3();
 const FRAME_TOP = 0.58;
 const FRAME_SIDE = 0.9;
+// The rock's front edge stays above the gun.
+const FRAME_BOTTOM = -0.55;
 const probe = new THREE.PerspectiveCamera();
 const corner = new THREE.Vector3();
-function fits(extra: number) {
+function fits(dolly: number, extra: number) {
   probe.copy(camera);
   probe.fov = baseFov + extra;
-  camAt(liftTarget, extra, probe.position, probeLook);
+  camAt(liftTarget, dolly, extra, probe.position, probeLook);
   probe.lookAt(probeLook);
   probe.updateProjectionMatrix();
   probe.updateMatrixWorld();
   const b = frameBox!;
   for (let i = 0; i < 8; i++) {
     corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(probe);
-    if (corner.y > FRAME_TOP || Math.abs(corner.x) > FRAME_SIDE) return false;
+    if (corner.y > FRAME_TOP || corner.y < FRAME_BOTTOM || Math.abs(corner.x) > FRAME_SIDE) return false;
   }
   return true;
 }
 function updateFraming() {
   if (!frameBox) return;
+  // Widen a little first (up to where the edges start to bend), then back up, then widen more.
+  const easy = Math.max(0, MAX_FRAME_FOV - baseFov);
+  let dolly = 0;
   let extra = 0;
-  while (extra < 24 && !fits(extra)) extra += 0.5;
+  while (extra < easy && !fits(0, extra)) extra += 0.5;
+  while (dolly < 12 && !fits(dolly, extra)) dolly += 0.25;
+  while (extra < 14 && !fits(dolly, extra)) extra += 0.5;
+  dollyTarget = dolly;
   frameTarget = extra;
 }
 export function setFraming(box: THREE.Box3) {
@@ -158,7 +174,8 @@ export function updateCamera(dt: number) {
     camera.updateProjectionMatrix();
   }
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
-  camAt(liftNow, frameNow, camPos, camLook);
+  dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
+  camAt(liftNow, dollyNow, frameNow, camPos, camLook);
   camera.position.copy(camPos);
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;
@@ -602,30 +619,51 @@ const postMat = toon({ color: '#7a4a24' });
 const stairMat = toon({ map: tex.slabTexture() });
 const stairSnow = toon({ color: '#fbfaff' });
 
-/** Posts and rope rails along both sides of a bridge deck (added to the deck so they fall with it). */
-export function addBridgeRails(deck: THREE.Object3D, w: number, d: number, alongX: boolean) {
-  const len = alongX ? w : d;
-  const half = (alongX ? d : w) / 2 - 0.06;
-  const posts = Math.max(2, Math.round(len / 0.9) + 1);
-  const postGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.55, 6);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < posts; i++) {
-      const t = -len / 2 + 0.12 + ((len - 0.24) * i) / (posts - 1);
-      const post = new THREE.Mesh(postGeo, postMat);
-      post.position.set(alongX ? t : side * half, 0.32, alongX ? side * half : t);
-      post.castShadow = true;
-      deck.add(post);
-    }
-    // A rope that sags a little between the end posts
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = -len / 2 + 0.12 + ((len - 0.24) * i) / 12;
-      const sag = 0.08 * Math.sin((Math.PI * i) / 12);
-      pts.push(new THREE.Vector3(alongX ? t : side * half, 0.56 - sag, alongX ? side * half : t));
-    }
-    const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.025, 5), ropeMat);
-    deck.add(rope);
+ropeMat.userData.shared = true;
+postMat.userData.shared = true;
+const ropeGeo = new THREE.CylinderGeometry(0.028, 0.028, 1, 5);
+const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 1, 6);
+const up = new THREE.Vector3(0, 1, 0);
+const segDir = new THREE.Vector3();
+
+/** One stretch of rope; move it with setRope. */
+export function makeRope() {
+  const m = new THREE.Mesh(ropeGeo, ropeMat);
+  m.castShadow = true;
+  scene.add(m);
+  return m;
+}
+
+export function setRope(m: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) {
+  segDir.subVectors(b, a);
+  const len = segDir.length();
+  m.position.addVectors(a, b).multiplyScalar(0.5);
+  if (len > 1e-4) m.quaternion.setFromUnitVectors(up, segDir.divideScalar(len));
+  m.scale.set(1, Math.max(1e-3, len), 1);
+}
+
+/** A wooden post on a rock's edge that a rope bridge ties to. */
+export function addBridgePost(x: number, y: number, z: number, h: number) {
+  const post = new THREE.Mesh(postGeo, postMat);
+  post.scale.y = h;
+  post.position.set(x, y + h / 2, z);
+  post.castShadow = true;
+  rock.add(post);
+}
+
+/** A rope bridge slat, with the little ropes that hang it from the hand ropes. */
+export function makeSlat(sx: number, h: number, sz: number, side: (s: number) => THREE.Vector3, rail: number) {
+  const m = makeBlockMesh('plank', sx, h, sz);
+  for (const s of [-1, 1]) {
+    const a = side(s);
+    const b = a.clone();
+    b.y += rail;
+    const hanger = new THREE.Mesh(ropeGeo, ropeMat);
+    setRope(hanger, a, b);
+    hanger.scale.x = hanger.scale.z = 0.7;
+    m.add(hanger);
   }
+  return m;
 }
 
 export function makeStairs() {
