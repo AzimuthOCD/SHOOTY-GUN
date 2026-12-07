@@ -143,11 +143,26 @@ const sun = new THREE.Mesh(
 sun.position.set(18, 14, -170);
 scene.add(sun);
 
+// Banded cliffs with a dusting of snow on top
+const mesaMaps = new Map<string, THREE.Texture>();
+const mesaSnow = new THREE.MeshLambertMaterial({ color: '#fdf6ff', flatShading: true });
 function mesa(x: number, z: number, w: number, h: number, color: string) {
+  let map = mesaMaps.get(color);
+  if (!map) {
+    map = tex.mesaTexture(color);
+    map.wrapS = THREE.RepeatWrapping;
+    map.repeat.set(3, 1);
+    mesaMaps.set(color, map);
+  }
+  const side = new THREE.MeshLambertMaterial({ map, flatShading: true });
   const geo = new THREE.CylinderGeometry(w * 0.75, w, h, 7, 1);
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  const m = new THREE.Mesh(geo, [side, mesaSnow, side]);
   m.position.set(x, h / 2 - 0.5, z);
   m.rotation.y = Math.random() * Math.PI;
+  // Snow spilling over the rim
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.76, w * 0.77, h * 0.06, 7, 1), mesaSnow);
+  rim.position.y = h / 2 - h * 0.03;
+  m.add(rim);
   scene.add(m);
 }
 const mesaRnd = (() => {
@@ -471,6 +486,7 @@ const rock = new THREE.Group();
 scene.add(rock);
 const rockMat = new THREE.MeshLambertMaterial({ map: tex.rockTexture(), flatShading: true });
 const slabMat = toon({ map: tex.slabTexture() });
+const snowCapMat = toon({ color: '#fbfaff' });
 const shadowBlob = new THREE.Mesh(
   new THREE.CircleGeometry(1, 32),
   new THREE.MeshBasicMaterial({ color: '#7a2a40', transparent: true, opacity: 0.25, depthWrite: false }),
@@ -499,7 +515,11 @@ export function setRock(width: number, depth: number) {
     }
   }
   cone.geometry.computeVertexNormals();
-  rock.add(slab, cone);
+  // A layer of snow on top that spills a little over the edges
+  const snow = new THREE.Mesh(new RoundedBoxGeometry(width + 0.1, 0.12, depth + 0.1, 3, 0.05), snowCapMat);
+  snow.position.set(0, ROCK_TOP - 0.055, ROCK_Z);
+  snow.receiveShadow = true;
+  rock.add(slab, snow, cone);
   shadowBlob.scale.set(width * 0.6, depth * 0.6, 1);
 }
 
@@ -735,7 +755,8 @@ function buildGun(): GunRig {
   const stand = new THREE.Group();
   const crate = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.9, 1.5, 2, 0.08), toon({ map: blockMaps.crate }));
   crate.position.y = -GUN_PIVOT.y + 0.45;
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, GUN_PIVOT.y - 0.9, 12), toon({ color: '#6b6f86' }));
+  const iron = toon({ map: tex.ironTexture() });
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, GUN_PIVOT.y - 0.9, 16), iron);
   post.position.y = -(GUN_PIVOT.y - 0.9) / 2;
   stand.add(crate, post);
   outer.add(stand);
@@ -746,28 +767,52 @@ function buildGun(): GunRig {
   body.scale.setScalar(GUN_SCALE);
   outer.add(body);
 
-  const teal = toon({ color: '#2fd3c3' });
-  const orange = toon({ color: '#ff8a1f' });
-  const yellow = toon({ color: '#ffd23f' });
+  const red = toon({ map: tex.cannonBodyTexture() });
+  const darkRed = toon({ color: '#8a1424' });
+  const yellow = toon({ color: '#ffc21a', emissive: new THREE.Color('#5a3a00'), emissiveIntensity: 0.4 });
   const ink = new THREE.MeshBasicMaterial({ color: INK });
 
-  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.78, 1.5, 4, 0.3), teal);
+  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.78, 1.5, 4, 0.3), red);
   shell.position.set(0, 0, 0.35);
-  const stripe = new THREE.Mesh(new RoundedBoxGeometry(1.03, 0.12, 1.2, 2, 0.05), toon({ color: '#fff7e8' }));
+  const stripe = new THREE.Mesh(new RoundedBoxGeometry(1.03, 0.1, 1.2, 2, 0.04), yellow);
   stripe.position.set(0, -0.16, 0.35);
-  const grip = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.7, 0.4, 2, 0.12), toon({ color: '#127f84' }));
+  const grip = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.7, 0.4, 2, 0.12), darkRed);
   grip.position.set(0, -0.55, 0.75);
   grip.rotation.x = -0.35;
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 1.2, 20), orange);
+  // Iron barrel turned on a lathe: reinforcing ring at the breech, a taper, and a flared muzzle.
+  const profile = [
+    [0.0, 0.5], [0.27, 0.5], [0.27, 0.38], [0.24, 0.3], [0.235, -0.35], [0.22, -0.5],
+    [0.25, -0.55], [0.32, -0.62], [0.33, -0.72], [0.2, -0.72], [0.2, -0.6],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const barrelIron = toon({ map: tex.ironTexture(), side: THREE.DoubleSide });
+  const barrel = new THREE.Mesh(new THREE.LatheGeometry(profile, 28), barrelIron);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.02, -0.85);
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.3, 24), yellow);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.set(0, 0.02, -1.5);
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.2, 20), ink);
-  hole.position.set(0, 0.02, -1.66);
+  barrel.position.set(0, 0.02, -0.9);
+  const bands = [-0.62].map((z) => {
+    const b = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.022, 8, 28), yellow);
+    b.position.set(0, 0.02, z - 0.9);
+    return b;
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.026, 10, 28), yellow);
+  ring.position.set(0, 0.02, -1.57);
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), ink);
+  hole.position.set(0, 0.02, -1.5);
   hole.rotation.y = Math.PI;
+  // Holly sprig on the side
+  const hollyMat = toon({ color: '#1f9d55' });
+  const berryMat = toon({ color: '#e5383b' });
+  for (const [dx, rz] of [[-0.09, 0.6], [0.09, -0.6]] as const) {
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), hollyMat);
+    leaf.scale.set(1.4, 0.55, 0.3);
+    leaf.rotation.z = rz;
+    leaf.position.set(0.51, 0.12 + dx * 0.3, 0.1 + dx);
+    leaf.rotation.y = Math.PI / 2;
+    body.add(leaf);
+  }
+  const berry = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), berryMat);
+  berry.position.set(0.53, 0.16, 0.1);
+  body.add(berry, ...bands);
 
   // Goo tank on top
   const tankMat = toon({ color: '#ff4f9a', transparent: true, opacity: 0.92 });
@@ -796,7 +841,7 @@ function buildGun(): GunRig {
     eye.position.set(x, 0.18, 1.1);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), ink);
     pupil.position.set(x, 0.18, 1.19);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14, 0, Math.PI * 2, 0, Math.PI / 2), teal);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14, 0, Math.PI * 2, 0, Math.PI / 2), darkRed);
     lid.scale.z = 0.55;
     lid.position.set(x, 0.18, 1.1);
     lid.visible = false;
