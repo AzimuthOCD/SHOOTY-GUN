@@ -30,10 +30,10 @@ export interface LevelDef {
 }
 
 export const LEVELS: LevelDef[] = [
-  { ammo: 10, depth: 1, rows: ['..C..', '.CCC.', 'CCCCC'] },
-  { ammo: 10, depth: 2, rows: ['.CCC.', 'CCCCC'] },
-  { ammo: 11, depth: 2, rows: ['C.C.C', '=====', 'C.C.C', '=====', 'C.C.C'] },
-  // Drywall on studs: knock the sheets off, then the frame.
+  { ammo: 10, depth: 1, rows: ['C.C.C', 'C.C.C', 'C.C.C'] },
+  { ammo: 10, depth: 2, rows: ['.C.', '.C.', 'CCC', 'CCC'] },
+  { ammo: 11, depth: 2, rows: ['C...C', 'C...C', 'C.C.C', 'C.C.C', 'CCCCC'] },
+  // Drywall on studs
   {
     ammo: 6,
     depth: 1,
@@ -44,32 +44,20 @@ export const LEVELS: LevelDef[] = [
       { type: 'wall', x: 1.2, w: 2, h: 2.4 },
     ],
   },
-  { ammo: 11, depth: 2, rows: ['^^^^^', '=====', '|.|.|', 'P.P.P', 'CCCCC'] },
-  { ammo: 12, depth: 2, rows: ['.GGG.', '.GCG.', '=====', 'CC.CC', 'CC.CC'] },
+  { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['.G.', 'GCG', 'GCG', 'CGC', 'CGC', 'CCC'] },
   { ammo: 7, depth: 2, rows: [], width: 5, structures: [{ type: 'house', x: 0, w: 3.5, d: 2 }] },
-  { ammo: 12, depth: 2, rows: ['..B..', '.BBB.', '=====', 'C.C.C', 'CCCCC'] },
-  { ammo: 12, depth: 2, rows: ['.OOO.', '=====', '|.C.|', 'P.C.P', 'CCCCC'] },
-  { ammo: 12, depth: 2, rows: ['.CCC.', '.CTC.', '.CCC.', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['.B.', '.B.', 'BCB', 'BCB', 'CCC', 'CCC'] },
+  { ammo: 12, depth: 2, rows: ['.O.', '.C.', 'OCO', '|C|', 'PCP', 'CCC'] },
+  { ammo: 12, depth: 2, rows: ['.C.', 'CTC', 'CCC', 'CCC', 'CTC', 'CCC'] },
   { ammo: 9, depth: 1, rows: [], star: true },
   { ammo: 10, depth: 2, rows: [], width: 5, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
-  { ammo: 14, depth: 2, rows: ['..S..', '.SCS.', '=====', 'S.C.S', 'SCCCS'] },
-  {
-    ammo: 16,
-    depth: 2,
-    rows: ['...C...', '..CGC..', '..CTC..', '.=====.', '.C.C.C.', '.CCCCC.', 'CCCCCCC'],
-  },
-  { ammo: 16, depth: 2, rows: ['B.....B', 'C..T..C', 'C.CCC.C', '=======', 'G.G.G.G', 'GCGCGCG'] },
+  { ammo: 14, depth: 2, rows: ['.S.', 'SCS', 'SCS', 'SGS', 'SCS', 'SSS'] },
+  { ammo: 16, depth: 2, rows: ['..C..', '..G..', '.CTC.', '.CGC.', '.CCC.', 'CCCCC', 'CCCCC'] },
+  { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
   { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
-  {
-    ammo: 18,
-    depth: 2,
-    rows: ['...S...', '..SSS..', '.CCCCC.', '=======', '.C.T.C.', 'CCCCCCC'],
-  },
-  {
-    ammo: 20,
-    depth: 2,
-    rows: ['.B.B.B.B.', '=========', '.C.C.C.C.', '.CGCGCGC.', '=========', 'C.C.T.C.C', 'CCCCCCCCC'],
-  },
+  { ammo: 16, depth: 2, rows: ['.S.', 'SSS', 'CCC', 'CTC', 'CCC', 'SCS', 'SSS'] },
+  { ammo: 18, depth: 2, rows: ['B.B.B', 'C.C.C', 'CGCGC', 'CCCCC', 'CCTCC', 'CCCCC'] },
   {
     ammo: 11,
     depth: 2,
@@ -80,23 +68,9 @@ export const LEVELS: LevelDef[] = [
       { type: 'house', x: 2.1, w: 3, d: 2 },
     ],
   },
-  {
-    ammo: 22,
-    depth: 2,
-    rows: [
-      '....T....',
-      '...CCC...',
-      '..BBBBB..',
-      '.=======.',
-      '.GCGCGCG.',
-      '.C.C.C.C.',
-      '=========',
-      'CCCCSCCCC',
-      'SSCCTCCSS',
-    ],
-  },
-  { ammo: 16, depth: 2, rows: ['..^..', '.===.', '.|.|.', '.P.P.', '=====', '|.|.|', 'P.P.P', 'SSSSS'] },
-  { ammo: 18, depth: 2, rows: ['.O.O.O.', '.=====.', '.|.T.|.', '.P.C.P.', '=======', '|C|C|C|', 'PCPCPCP'] },
+  { ammo: 20, depth: 2, rows: ['..T..', '.CCC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
+  { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
+  { ammo: 18, depth: 2, rows: ['.O.O.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
   // Downtown
   {
     ammo: 16,
@@ -110,6 +84,7 @@ export const LEVELS: LevelDef[] = [
     ],
   },
 ];
+
 
 // Seeded RNG so generated levels are the same every time you replay them.
 function mulberry32(seed: number) {
@@ -139,10 +114,11 @@ function generateLevel(index: number): LevelDef {
     ];
     return towns[pick];
   }
-  const cols = 5 + Math.floor(rnd() * 3) * 2; // 5, 7 or 9
-  const height = 4 + Math.floor(rnd() * 4); // 4..7
-  const depth = rnd() < 0.3 ? 3 : 2;
-  const rows: string[] = [];
+  // Tall and narrow: 3 or 5 wide, 5 to 9 high. Built from the bottom up so every
+  // block has something under it.
+  const cols = rnd() < 0.5 ? 3 : 5;
+  const height = 5 + Math.floor(rnd() * 5);
+  const depth = rnd() < 0.3 ? 1 : 2;
   const pick = (): string => {
     const r = rnd();
     if (r < 0.5) return 'C';
@@ -152,32 +128,32 @@ function generateLevel(index: number): LevelDef {
     if (r < 0.93) return 'O';
     return 'T';
   };
+  const bottomUp: string[] = [];
   for (let y = 0; y < height; y++) {
-    if (y > 0 && y < height - 1 && rnd() < 0.25) {
-      rows.push('='.repeat(cols));
-      continue;
-    }
-    // Narrow toward the top to make a rough pyramid.
-    const inset = Math.max(0, Math.floor(((height - 1 - y) / height) * (cols / 2) * rnd()));
     let row = '';
     for (let x = 0; x < cols; x++) {
-      if (x < inset || x >= cols - inset) row += '.';
-      else row += y === height - 1 ? (rnd() < 0.3 ? 'S' : 'C') : rnd() < 0.15 ? '.' : pick();
+      const below = y === 0 ? 'S' : bottomUp[y - 1][x];
+      // Nothing on top of an empty cell or a rolling snowball; thin out toward the top.
+      const open = below === '.' || below === 'O' || rnd() < (y / height) * 0.45;
+      row += y === 0 ? (rnd() < 0.3 ? 'S' : 'C') : open ? '.' : pick();
     }
-    rows.push(row);
+    if (!/[^.]/.test(row)) break;
+    bottomUp.push(row);
   }
+  const rows = bottomUp.reverse();
+  const tall = rows.length;
   // Swap some stacked pairs for tall pillars.
-  for (let y = 1; y < height; y++) {
-    if (/^[=.]+$/.test(rows[y]) || /^[=.]+$/.test(rows[y - 1])) continue;
+  for (let y = 1; y < tall; y++) {
     for (let x = 0; x < cols; x++) {
-      if (rows[y][x] !== '.' && rows[y - 1][x] !== '.' && rows[y - 1][x] !== '|' && rows[y][x] !== '|' && rnd() < 0.12) {
+      const ok = (c: string) => c !== '.' && c !== '|' && c !== 'O';
+      if (ok(rows[y][x]) && ok(rows[y - 1][x]) && rnd() < 0.12) {
         rows[y] = rows[y].slice(0, x) + 'P' + rows[y].slice(x + 1);
         rows[y - 1] = rows[y - 1].slice(0, x) + '|' + rows[y - 1].slice(x + 1);
       }
     }
   }
   // A gingerbread roof on top now and then.
-  if (rnd() < 0.4) rows.unshift(rows[0].replace(/[^.=]/g, '^').replace(/=/g, '^'));
+  if (rnd() < 0.4) rows.unshift(rows[0].replace(/[^.]/g, (c) => (c === 'O' || c === '|' ? '.' : '^')));
   const front = rows.join('').replace(/[.=|]/g, '').length;
   return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
 }

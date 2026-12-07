@@ -104,6 +104,10 @@ const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof
 };
 
 
+// Every target is this much heavier than its base density, so a heavy iron ball
+// shoves solid blocks instead of swatting cardboard boxes.
+const TARGET_WEIGHT = 2.5;
+
 const KIND_BY_CHAR: Record<string, BlockKind> = { C: 'crate', S: 'stone', G: 'glass', B: 'barrel', T: 'tnt', O: 'snowball' };
 const PILLAR_D = 0.5;
 const ROOF_H = 0.62;
@@ -180,8 +184,7 @@ let starRig: { anchor: RAPIER.RigidBody; body: RAPIER.RigidBody; mesh: THREE.Obj
   null;
 let plates: Plate[] = [];
 const plateByCollider = new Map<number, Plate>();
-// Star parts never collide with each other or with balls: a ball must never push the arms.
-const STAR_GROUP = (0x0004 << 16) | 0xfff9;
+const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with each other
 // Plates don't touch balls in the physics at all: a hit is detected by hand and the
 // plate pops off cleanly, so none of the ball's push ever reaches the star's arms.
 const PLATE_GROUP = (0x0004 << 16) | 0xfff9;
@@ -222,7 +225,7 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
         : kind === 'roof'
           ? RAPIER.ColliderDesc.convexHull(roofPoints(w, h, d))!
           : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
-  shape.setDensity(p.density).setFriction(p.friction).setRestitution(p.restitution);
+  shape.setDensity(p.density * TARGET_WEIGHT).setFriction(p.friction).setRestitution(p.restitution);
   // Every piece reports collisions so it can make a sound when it lands or gets knocked.
   shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
   const collider = world.createCollider(shape, body);
@@ -372,7 +375,7 @@ function buildLevel(index: number) {
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
-  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.38 + adobe * 0.35 + 4));
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.3 + adobe * 0.3 + 4));
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
@@ -398,8 +401,10 @@ function buildStar() {
   const angles = Array.from({ length: STAR_ARMS }, (_, i) => Math.PI / 2 + (i / STAR_ARMS) * Math.PI * 2);
   for (const a of angles) {
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(STAR_ARM_LEN / 2, 0.11, 0.08)
-        .setTranslation((Math.cos(a) * STAR_ARM_LEN) / 2, (Math.sin(a) * STAR_ARM_LEN) / 2, 0)
+      // The arm you can hit stops where its plate starts: the tip over the plate is only the
+      // magnet cap, so a plate shot never touches the arm.
+      RAPIER.ColliderDesc.cuboid((STAR_ARM_LEN - PLATE_R) / 2, 0.11, 0.08)
+        .setTranslation((Math.cos(a) * (STAR_ARM_LEN - PLATE_R)) / 2, (Math.sin(a) * (STAR_ARM_LEN - PLATE_R)) / 2, 0)
         .setRotation(zQuat(a))
         .setDensity(4)
         .setCollisionGroups(STAR_GROUP),
