@@ -129,6 +129,7 @@ interface Ball {
   slowFor: number;
   dead: boolean;
   prevSpeed: number;
+  lastKick: number;
 }
 
 interface PendingBlast {
@@ -572,6 +573,14 @@ function handleCollisions() {
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock) {
           sfx.hit(impact / 10, HIT_MAT[otherBlock.kind]);
+          // Feel the hit: a small kick of the camera and chips of whatever it struck.
+          if (impact > 12 && time - ball.lastKick > 0.12) {
+            ball.lastKick = time;
+            const k = Math.min(1, impact / 48);
+            addShake((ball.r > BALL_R ? 0.22 : 0.1) * k);
+            const chip = (otherBlock.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[otherBlock.kind];
+            burst(v3(ball.body), chip, Math.round(4 + 6 * k), 4 * k + 2, 0.12);
+          }
         }
       }
       // Pieces knocking into each other or landing on the rock make their own sound too.
@@ -646,8 +655,9 @@ function fire() {
     );
     const collider = world.createCollider(
       RAPIER.ColliderDesc.ball(r)
-        .setDensity(mega ? 7 : 5)
-        .setRestitution(0.4)
+        // An iron ball: about 2.5x a present, so it plows through instead of pinging off.
+        .setDensity(mega ? 14 : 25)
+        .setRestitution(0.08)
         .setFriction(0.4)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
         .setCollisionGroups((0x0002 << 16) | 0xfffd), // balls never hit each other
@@ -662,6 +672,7 @@ function fire() {
       slowFor: 0,
       dead: false,
       prevSpeed: BALL_SPEED,
+      lastKick: -1,
     };
     ball.mesh.position.copy(start);
     balls.push(ball);
