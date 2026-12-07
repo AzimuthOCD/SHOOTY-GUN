@@ -79,17 +79,23 @@ const PROPS: Record<BlockKind, Props> = {
   steel: { density: 1.5, friction: 0.5, restitution: 0.05 },
   shingle: { density: 0.6, friction: 0.5, restitution: 0.05 },
 };
-// What each kind of block sounds like when a ball smacks it.
-const HIT_MAT: Partial<Record<BlockKind, HitMaterial>> = {
-  stone: 'stone',
+// What each kind of block sounds like when something smacks it.
+const HIT_MAT: Record<BlockKind, HitMaterial> = {
+  crate: 'gift',
+  plank: 'wood',
+  stone: 'adobe',
+  glass: 'glass',
+  barrel: 'barrel',
+  tnt: 'tnt',
   pillar: 'stone',
-  office: 'stone',
-  house: 'stone',
-  glass: 'stone',
+  snowball: 'snow',
+  roof: 'cookie',
+  house: 'house',
+  office: 'concrete',
   tower: 'metal',
+  wallpanel: 'drywall',
   steel: 'metal',
-  tnt: 'wood',
-  snowball: 'soft',
+  shingle: 'tile',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -111,6 +117,7 @@ interface Block {
   dead: boolean;
   prevSpeed: number;
   spawn: THREE.Vector3;
+  lastSound: number;
 }
 
 interface Ball {
@@ -209,11 +216,12 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
           ? RAPIER.ColliderDesc.convexHull(roofPoints(w, h, d))!
           : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
   shape.setDensity(p.density).setFriction(p.friction).setRestitution(p.restitution);
-  if (kind === 'tnt' || BREAKS[kind]) shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+  // Every piece reports collisions so it can make a sound when it lands or gets knocked.
+  shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
-  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z) };
+  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0 };
   blocks.push(b);
   blockByCollider.set(collider.handle, b);
   return b;
@@ -519,6 +527,21 @@ function explode(bl: PendingBlast) {
   wakeAll();
 }
 
+let impactsThisFrame = 0;
+let impactFrame = -1;
+function impactSound(b: Block, impact: number) {
+  if (time - b.lastSound < 0.15) return;
+  // Cap it so a whole tower coming down is a clatter, not a wall of noise.
+  if (impactFrame !== frameNo) {
+    impactFrame = frameNo;
+    impactsThisFrame = 0;
+  }
+  if (impactsThisFrame >= 3) return;
+  impactsThisFrame++;
+  b.lastSound = time;
+  sfx.hit((impact / 10) * 0.7, HIT_MAT[b.kind]);
+}
+
 function handleCollisions() {
   // Collect first: removing bodies inside Rapier's callback would corrupt its state.
   const started: [number, number][] = [];
@@ -548,9 +571,11 @@ function handleCollisions() {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock) {
-          sfx.hit(impact / 10, HIT_MAT[otherBlock.kind] ?? 'wood');
+          sfx.hit(impact / 10, HIT_MAT[otherBlock.kind]);
         }
       }
+      // Pieces knocking into each other or landing on the rock make their own sound too.
+      if (block && !block.dead && !ball && !otherBall && impact > 2.5) impactSound(block, impact);
       if (block && !block.dead) {
         if (block.kind === 'tnt' && (otherBall || impact > 7)) {
           const p = v3(block.body);
@@ -1136,7 +1161,9 @@ let accumulator = 0;
 let last = performance.now();
 let lastRapid = false;
 
+let frameNo = 0;
 function physicsStep() {
+  frameNo++;
   // Blocks removed in an earlier sub-step this frame are still listed; their bodies are gone.
   blocks = blocks.filter((b) => !b.dead);
   for (const b of blocks) {
