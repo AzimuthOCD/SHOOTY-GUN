@@ -86,7 +86,8 @@ export function resize() {
   const vForWidth = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(MIN_H_FOV) / 2) / aspect));
   // Very wide screens (phones on their side) get a little extra height for the HUD.
   const minV = aspect > 1.9 ? MIN_V_FOV + 1 : MIN_V_FOV;
-  camera.fov = Math.min(88, Math.max(minV, vForWidth));
+  baseFov = Math.min(88, Math.max(minV, vForWidth));
+  camera.fov = baseFov + frameNow;
   camera.updateProjectionMatrix();
 }
 
@@ -101,12 +102,30 @@ export function addShake(amount: number) {
   shake = Math.max(shake, amount);
 }
 
+// Tall towers: the view widens a little so the top stays clear of the HUD.
+const SAFE_TOP = ROCK_TOP + 6.4;
+let frameTarget = 0;
+let frameNow = 0;
+let baseFov = 50;
+export function setFraming(topY: number) {
+  frameTarget = Math.min(16, Math.max(0, topY - SAFE_TOP) * 6);
+}
+const camLook = new THREE.Vector3();
+
 export function updateCamera(dt: number) {
   shake = Math.max(0, shake - dt * 2.5);
+  const was = frameNow;
+  frameNow += (frameTarget - frameNow) * Math.min(1, dt * 4);
+  if (Math.abs(frameNow - was) > 0.001) {
+    camera.fov = baseFov + frameNow;
+    camera.updateProjectionMatrix();
+  }
+  camLook.copy(CAM_LOOK);
+  camLook.y += frameNow * 0.05;
   camera.position.copy(CAM_POS);
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;
-  camera.lookAt(CAM_LOOK);
+  camera.lookAt(camLook);
 }
 
 // ---------------------------------------------------------------- lights

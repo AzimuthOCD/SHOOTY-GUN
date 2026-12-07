@@ -35,6 +35,7 @@ import {
   STAR_ARM_LEN,
   PLATE_R,
   updateCamera,
+  setFraming,
   updateEffects,
 } from './scene';
 import { type BoosterId, load, save } from './storage';
@@ -372,6 +373,13 @@ function buildLevel(index: number) {
   for (const st of def.structures ?? []) buildStructure(st);
 
   totalBlocks = blocks.length + plates.length;
+  // Frame the camera on the tallest point of the level.
+  let top = def.star ? ROCK_TOP + 6.4 : ROCK_TOP;
+  for (const b of blocks) {
+    const box = new THREE.Box3().setFromObject(b.mesh);
+    top = Math.max(top, box.max.y);
+  }
+  setFraming(top);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
