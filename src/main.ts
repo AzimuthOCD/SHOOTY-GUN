@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
-import { sfx, setSoundEnabled, unlockAudio } from './audio';
+import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
 import { getLevel, type Structure } from './levels';
 import {
   BARREL_LEN,
@@ -78,6 +78,18 @@ const PROPS: Record<BlockKind, Props> = {
   wallpanel: { density: 0.8, friction: 0.5, restitution: 0.05 },
   steel: { density: 1.5, friction: 0.5, restitution: 0.05 },
   shingle: { density: 0.6, friction: 0.5, restitution: 0.05 },
+};
+// What each kind of block sounds like when a ball smacks it.
+const HIT_MAT: Partial<Record<BlockKind, HitMaterial>> = {
+  stone: 'stone',
+  pillar: 'stone',
+  office: 'stone',
+  house: 'stone',
+  glass: 'stone',
+  tower: 'metal',
+  steel: 'metal',
+  tnt: 'wood',
+  snowball: 'soft',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -427,8 +439,7 @@ function dropPlate(p: Plate) {
   p.joint = null;
   cleared++;
   saveData.coins += 1;
-  sfx.hit(2);
-  sfx.pop();
+  sfx.hit(3, 'metal');
   burst(v3(p.body), '#ffd23f', 10, 5, 0.14);
   updateHud();
 }
@@ -537,7 +548,7 @@ function handleCollisions() {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock) {
-          sfx.hit(impact / 10);
+          sfx.hit(impact / 10, HIT_MAT[otherBlock.kind] ?? 'wood');
         }
       }
       if (block && !block.dead) {
