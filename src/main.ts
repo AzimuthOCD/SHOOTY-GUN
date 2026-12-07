@@ -180,7 +180,13 @@ let starRig: { anchor: RAPIER.RigidBody; body: RAPIER.RigidBody; mesh: THREE.Obj
   null;
 let plates: Plate[] = [];
 const plateByCollider = new Map<number, Plate>();
-const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with each other
+// Star parts never collide with each other or with balls: a ball must never push the arms.
+const STAR_GROUP = (0x0004 << 16) | 0xfff9;
+// Plates don't touch balls in the physics at all: a hit is detected by hand and the
+// plate pops off cleanly, so none of the ball's push ever reaches the star's arms.
+const PLATE_GROUP = (0x0004 << 16) | 0xfff9;
+const PLATE_T = 0.12;
+const PLATE_Z = -(0.08 + PLATE_T / 2 + 0.01); // behind the arm, held on by the arm tip
 const ballByCollider = new Map<number, Ball>();
 
 const gun = {
@@ -413,19 +419,18 @@ function buildStar() {
   // Plates: heavy discs welded to the arm tips, faces toward the gun.
   const faceCamera = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }; // cylinder axis y -> z
   angles.forEach((a, i) => {
-    const local = { x: Math.cos(a) * STAR_ARM_LEN, y: Math.sin(a) * STAR_ARM_LEN, z: 0.14 };
+    const local = { x: Math.cos(a) * STAR_ARM_LEN, y: Math.sin(a) * STAR_ARM_LEN, z: PLATE_Z };
     const pb = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(axle.x + local.x, axle.y + local.y, axle.z + local.z)
         .setCanSleep(false),
     );
     const col = world.createCollider(
-      RAPIER.ColliderDesc.cylinder(0.06, PLATE_R)
+      RAPIER.ColliderDesc.cylinder(PLATE_T / 2, PLATE_R)
         .setRotation(faceCamera)
         .setDensity(4)
         .setFriction(0.5)
-        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups(STAR_GROUP),
+        .setCollisionGroups(PLATE_GROUP),
       pb,
     );
     const joint = world.createImpulseJoint(
@@ -440,12 +445,18 @@ function buildStar() {
   });
 }
 
-/** A hit plate breaks off its arm; whatever weight is left decides how the star spins. */
-function dropPlate(p: Plate) {
+/** A hit plate unclips off the back of its arm like a magnet letting go. The star
+ *  feels none of the hit; only the weight that's left decides how it spins. */
+function dropPlate(p: Plate, push?: THREE.Vector3) {
   if (!p.attached) return;
   p.attached = false;
   if (p.joint) world.removeImpulseJoint(p.joint, true);
   p.joint = null;
+  // Keep the star's motion, then slide straight back off the arm.
+  const v = p.body.linvel();
+  const kick = push ?? new THREE.Vector3(0, 0, -4);
+  p.body.setLinvel({ x: v.x + kick.x, y: v.y + kick.y, z: v.z + kick.z }, true);
+  p.body.setAngvel({ x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 3, z: 0 }, true);
   cleared++;
   saveData.coins += 1;
   sfx.hit(3, 'metal');
@@ -1173,8 +1184,46 @@ let last = performance.now();
 let lastRapid = false;
 
 let frameNo = 0;
+/** Did a ball cross the front face of an attached plate during the coming step? */
+function checkPlateHits() {
+  for (const ball of balls) {
+    if (ball.dead) continue;
+    const b = ball.body.translation();
+    const v = ball.body.linvel();
+    if (v.z >= 0) continue;
+    for (const pl of plates) {
+      if (!pl.attached) continue;
+      const p = pl.body.translation();
+      const face = p.z + PLATE_T / 2 + ball.r;
+      const z1 = b.z + v.z * STEP;
+      if (b.z < face - PLATE_T - ball.r * 2 || z1 > face) continue;
+      const t = Math.max(0, Math.min(1, (b.z - face) / (b.z - z1)));
+      const hx = b.x + v.x * STEP * t - p.x;
+      const hy = b.y + v.y * STEP * t - p.y;
+      if (Math.hypot(hx, hy) > PLATE_R + ball.r * 0.5) continue;
+      const hit = new THREE.Vector3(b.x + v.x * STEP * t, b.y + v.y * STEP * t, face);
+      if (ball.bomb) {
+        ball.dead = true;
+        queueBlast(hit, 0, 3.6, 10);
+        break;
+      }
+      // The plate takes a share of the ball's speed, mostly straight back.
+      const speed = Math.hypot(v.x, v.y, v.z);
+      dropPlate(pl, new THREE.Vector3(v.x * 0.12, v.y * 0.12, -Math.min(9, 3 + speed * 0.12)));
+      // The ball loses most of its punch on the steel and carries on through.
+      ball.body.setLinvel({ x: v.x * 0.35, y: v.y * 0.35, z: v.z * 0.35 }, true);
+      if (time - ball.lastKick > 0.12) {
+        ball.lastKick = time;
+        addShake(0.08);
+      }
+      break;
+    }
+  }
+}
+
 function physicsStep() {
   frameNo++;
+  if (plates.length) checkPlateHits();
   // Blocks removed in an earlier sub-step this frame are still listed; their bodies are gone.
   blocks = blocks.filter((b) => !b.dead);
   for (const b of blocks) {

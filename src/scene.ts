@@ -1051,6 +1051,11 @@ export function makeStarMesh() {
     arm.rotation.z = a;
     arm.castShadow = true;
     g.add(arm);
+    // Magnet cap on the tip: it overlaps the plate behind it and holds it on.
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 18), dark);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.set(Math.cos(a) * STAR_ARM_LEN, Math.sin(a) * STAR_ARM_LEN, 0.1);
+    g.add(cap);
   }
   // Star-shaped hub plate over the middle
   const hub = new THREE.Mesh(starGeometry(0.7, 0.32), gold);
