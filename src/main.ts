@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
-import { getLevel, type Structure } from './levels';
+import { getLevel, type Structure, type Platform, type Bridge } from './levels';
 import {
   BARREL_LEN,
   BLOCK_COLORS,
@@ -28,6 +28,9 @@ import {
   render,
   resize,
   setRock,
+  addBridgeRails,
+  makeStairs,
+  addStep,
   makeStarPost,
   makePlateMesh,
   PLATE_R,
@@ -153,7 +156,18 @@ setSoundEnabled(saveData.sound);
 
 let world: RAPIER.World;
 let events: RAPIER.EventQueue;
-let rockBody: RAPIER.RigidBody | null = null;
+let rockBodies: RAPIER.RigidBody[] = [];
+/** Blocks below this height have fallen off every rock. */
+let fallY = ROCK_TOP - 1.2;
+
+/** The flat top of one floating rock: centre of its top face and its size. */
+interface Top {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  d: number;
+}
 
 let phase: Phase = 'loading';
 let levelIndex = saveData.level;
@@ -249,49 +263,49 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
 const GAP = 0.006;
 
 /** A house: one big walled block with a tile roof, a wreath and lights. */
-function buildHouse(cx: number, W: number, D: number) {
+function buildHouse(o: Top, cx: number, W: number, D: number) {
   const H = 1.4;
-  const body = addBlock('house', cx, ROCK_TOP + H / 2 + GAP, ROCK_Z, W, H, D);
+  const body = addBlock('house', cx, o.y + H / 2 + GAP, o.z, W, H, D);
   addWreath(body.mesh, D / 2 + 0.03);
   // Hang it on the front door
   body.mesh.children.forEach((c) => c.position.set(c.position.x + W * 0.23, c.position.y - 0.2, c.position.z));
   const rw = W + 0.3;
   const rh = 0.85;
   const rd = D + 0.3;
-  const roof = addBlock('shingle', cx, ROCK_TOP + H + GAP * 2 + rh / 2, ROCK_Z, rw, rh, rd);
+  const roof = addBlock('shingle', cx, o.y + H + GAP * 2 + rh / 2, o.z, rw, rh, rd);
   addLights(roof.mesh, -rw / 2 + 0.1, rw / 2 - 0.1, -rh / 2 + 0.02, rd / 2 + 0.04);
 }
 
 /** Office: each floor is two big halves. Skyscraper: one block per floor, star on top. */
-function buildHighRise(cx: number, W: number, D: number, floors: number, tower: boolean) {
+function buildHighRise(o: Top, cx: number, W: number, D: number, floors: number, tower: boolean) {
   const fh = tower ? 0.95 : 1.0;
-  let y = ROCK_TOP;
+  let y = o.y;
   let top: Block | null = null;
   for (let f = 0; f < floors; f++) {
-    if (tower) top = addBlock('tower', cx, y + fh / 2 + GAP, ROCK_Z, W, fh, D);
-    else for (const s of [-1, 1]) top = addBlock('office', cx + (s * W) / 4, y + fh / 2 + GAP, ROCK_Z, W / 2 - GAP, fh, D);
+    if (tower) top = addBlock('tower', cx, y + fh / 2 + GAP, o.z, W, fh, D);
+    else for (const s of [-1, 1]) top = addBlock('office', cx + (s * W) / 4, y + fh / 2 + GAP, o.z, W / 2 - GAP, fh, D);
     y += fh + GAP * 2;
   }
   if (tower) {
     if (top) addLights(top.mesh, -W / 2 + 0.05, W / 2 - 0.05, fh / 2 - 0.02, D / 2 + 0.04);
-    const spire = addBlock('steel', cx, y + 0.4 + GAP, ROCK_Z, 0.32, 0.8, 0.32);
+    const spire = addBlock('steel', cx, y + 0.4 + GAP, o.z, 0.32, 0.8, 0.32);
     addStarTopper(spire.mesh, 0.4);
   } else {
-    for (const x of [-W / 4, W / 4]) addBlock('crate', cx + x, y + 0.3 + GAP, ROCK_Z, 0.6, 0.6, 0.6);
+    for (const x of [-W / 4, W / 4]) addBlock('crate', cx + x, y + 0.3 + GAP, o.z, 0.6, 0.6, 0.6);
   }
 }
 
 /** Drywall on studs, in tall one-metre panels that tip over easily. */
-function buildWall(cx: number, W: number, H: number) {
+function buildWall(o: Top, cx: number, W: number, H: number) {
   const n = Math.max(1, Math.round(W));
   const pw = W / n;
-  for (let i = 0; i < n; i++) addBlock('wallpanel', cx - W / 2 + pw * (i + 0.5), ROCK_TOP + H / 2 + GAP, ROCK_Z, pw - GAP * 2, H, 0.3);
+  for (let i = 0; i < n; i++) addBlock('wallpanel', cx - W / 2 + pw * (i + 0.5), o.y + H / 2 + GAP, o.z, pw - GAP * 2, H, 0.3);
 }
 
-function buildStructure(st: Structure) {
-  if (st.type === 'house') buildHouse(st.x, st.w, st.d);
-  else if (st.type === 'wall') buildWall(st.x, st.w, st.h);
-  else buildHighRise(st.x, st.w, st.d, st.floors, st.type === 'tower');
+function buildStructure(o: Top, st: Structure) {
+  if (st.type === 'house') buildHouse(o, o.x + st.x, st.w, st.d);
+  else if (st.type === 'wall') buildWall(o, o.x + st.x, st.w, st.h);
+  else buildHighRise(o, o.x + st.x, st.w, st.d, st.floors, st.type === 'tower');
 }
 
 function clearWorld() {
@@ -303,8 +317,8 @@ function clearWorld() {
     world.removeRigidBody(b.body);
     disposeMesh(b.mesh);
   }
-  if (rockBody) world.removeRigidBody(rockBody);
-  rockBody = null;
+  for (const r of rockBodies) world.removeRigidBody(r);
+  rockBodies = [];
   for (const p of plates) {
     world.removeRigidBody(p.body);
     disposeMesh(p.mesh);
@@ -328,24 +342,17 @@ function clearWorld() {
   clearEffects();
 }
 
-function buildLevel(index: number) {
-  clearWorld();
-  const def = getLevel(index);
-  const cols = def.rows.length ? Math.max(...def.rows.map((r) => r.length)) : 5;
-  const depth = def.depth;
-  const rockW = (def.width ?? cols) + 0.3;
-  const rockD = depth + 0.3;
-  setRock(rockW, rockD);
-  rockBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, ROCK_TOP - 0.3, ROCK_Z));
-  world.createCollider(RAPIER.ColliderDesc.cuboid(rockW / 2, 0.3, rockD / 2).setFriction(0.5), rockBody);
-
-  const colX = (c: number) => c - (cols - 1) / 2;
-  const rowZ = (k: number) => ROCK_Z + k - (depth - 1) / 2;
+/** Stacks an ASCII front view onto a rock top. */
+function buildRows(o: Top, rowsIn: string[], depth: number) {
+  if (!rowsIn.length) return;
+  const cols = Math.max(...rowsIn.map((r) => r.length));
+  const colX = (c: number) => o.x + c - (cols - 1) / 2;
+  const rowZ = (k: number) => o.z + k - (depth - 1) / 2;
   // Work out where each row's floor is first, so a pillar knows how tall to be.
-  const rows = def.rows.map((r) => r.padEnd(cols, '.'));
+  const rows = rowsIn.map((r) => r.padEnd(cols, '.'));
   const rowH = rows.map((row) => (/^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[\^.]+$/.test(row) ? ROOF_H : 1));
   const floors: number[] = [];
-  let f = ROCK_TOP;
+  let f = o.y;
   for (let r = rows.length - 1; r >= 0; r--) {
     floors[r] = f;
     f += rowH[r] + 0.01;
@@ -362,12 +369,12 @@ function buildLevel(index: number) {
         const h = floors[top] + rowH[top] - floor - 0.02;
         for (let k = 0; k < depth; k++) addBlock('pillar', colX(c), floor + h / 2 + 0.005, rowZ(k), PILLAR_D, h, PILLAR_D);
       } else if (ch === '^') {
-        addBlock('roof', colX(c), floor + ROOF_H / 2 + 0.005, ROCK_Z, BLOCK, ROOF_H, depth - 0.06);
+        addBlock('roof', colX(c), floor + ROOF_H / 2 + 0.005, o.z, BLOCK, ROOF_H, depth - 0.06);
       } else if (ch === '=') {
         let end = c;
         while (end + 1 < cols && row[end + 1] === '=') end++;
         const x = (colX(c) + colX(end)) / 2;
-        addBlock('plank', x, floor + PLANK_T / 2 + 0.005, ROCK_Z, end - c + 1 - 0.06, PLANK_T, depth - 0.06);
+        addBlock('plank', x, floor + PLANK_T / 2 + 0.005, o.z, end - c + 1 - 0.06, PLANK_T, depth - 0.06);
         c = end;
       } else if (KIND_BY_CHAR[ch]) {
         for (let k = 0; k < depth; k++) {
@@ -376,22 +383,120 @@ function buildLevel(index: number) {
       }
     }
   }
+}
+
+/** Where a platform's rock sits and how big it is. */
+function platformTop(p: Platform): Top {
+  const cols = p.rows?.length ? Math.max(...p.rows.map((r) => r.length)) : 3;
+  const depth = p.depth ?? 2;
+  return {
+    x: p.x,
+    y: ROCK_TOP + (p.y ?? 0),
+    z: ROCK_Z - (p.z ?? 0),
+    w: p.w ?? cols + 0.3,
+    d: p.d ?? depth + 0.3,
+  };
+}
+
+const BRIDGE_T = 0.22;
+const BRIDGE_LIP = 0.35;
+
+/** Joins two rocks. Level: a heavy wooden deck resting on both edges that you can
+ *  knock out, with blocks on it. Climbing: fixed stone stairs. */
+function buildBridge(a: Top, b: Top, br: Bridge) {
+  const gapX = Math.abs(a.x - b.x) - (a.w + b.w) / 2;
+  const gapZ = Math.abs(a.z - b.z) - (a.d + b.d) / 2;
+  const alongX = gapX >= gapZ;
+  const [n, f] = alongX ? (a.x < b.x ? [a, b] : [b, a]) : a.z > b.z ? [a, b] : [b, a];
+  // Edges facing each other, and the middle of the span.
+  const e0 = alongX ? n.x + n.w / 2 : n.z - n.d / 2;
+  const e1 = alongX ? f.x - f.w / 2 : f.z + f.d / 2;
+  const span = Math.abs(e1 - e0);
+  const mid = (e0 + e1) / 2;
+  // Run down the middle of where the two rocks overlap side to side.
+  const lo0 = alongX ? Math.max(n.z - n.d / 2, f.z - f.d / 2) : Math.max(n.x - n.w / 2, f.x - f.w / 2);
+  const hi0 = alongX ? Math.min(n.z + n.d / 2, f.z + f.d / 2) : Math.min(n.x + n.w / 2, f.x + f.w / 2);
+  const across = hi0 > lo0 ? (lo0 + hi0) / 2 : alongX ? (n.z + f.z) / 2 : (n.x + f.x) / 2;
+  const width = THREE.MathUtils.clamp(hi0 - lo0 - 0.5, 1.1, 1.6);
+  if (Math.abs(n.y - f.y) < 0.05) {
+    const len = span + BRIDGE_LIP * 2;
+    const y = n.y + BRIDGE_T / 2 + 0.005;
+    const deck = alongX
+      ? addBlock('plank', mid, y, across, len, BRIDGE_T, width)
+      : addBlock('plank', across, y, mid, width, BRIDGE_T, len);
+    addBridgeRails(deck.mesh, alongX ? len : width, alongX ? width : len, alongX);
+    if (br.rows?.length) {
+      const top: Top = alongX
+        ? { x: mid, y: y + BRIDGE_T / 2, z: across, w: len, d: width }
+        : { x: across, y: y + BRIDGE_T / 2, z: mid, w: width, d: len };
+      buildRows(top, br.rows, 1);
+    }
+    return;
+  }
+  // Stairs: steps from the near rock's top to the far one, landing a little onto each.
+  const lo = n.y < f.y ? n : f;
+  const rise = Math.abs(f.y - n.y);
+  const steps = Math.max(2, Math.round(rise / 0.32));
+  const run = (span + 0.4) / steps;
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  rockBodies.push(body);
+  const meshes = makeStairs();
+  for (let i = 0; i < steps; i++) {
+    // Count from the low end.
+    const t = (i + 0.5) / steps;
+    const pos = lo === n ? e0 + (e1 - e0) * t : e1 + (e0 - e1) * t;
+    const h = rise * ((i + 1) / steps);
+    const sx = alongX ? run : width;
+    const sz = alongX ? width : run;
+    const cx = alongX ? pos : across;
+    const cz = alongX ? across : pos;
+    const cy = lo.y - 0.6 + (h + 0.6) / 2;
+    world.createCollider(RAPIER.ColliderDesc.cuboid(sx / 2, (h + 0.6) / 2, sz / 2).setTranslation(cx, cy, cz).setFriction(0.6), body);
+    addStep(meshes, cx, cy, cz, sx, h + 0.6, sz);
+  }
+}
+
+function buildLevel(index: number) {
+  clearWorld();
+  const def = getLevel(index);
+  const plats: Platform[] = def.platforms ?? [
+    {
+      x: 0,
+      w: (def.width ?? (def.rows.length ? Math.max(...def.rows.map((r) => r.length)) : 5)) + 0.3,
+      depth: def.depth,
+      rows: def.rows,
+      structures: def.structures,
+    },
+  ];
+  const tops = plats.map(platformTop);
+  setRock(tops);
+  for (const t of tops) {
+    const rb = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.y - 0.3, t.z));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.5), rb);
+    rockBodies.push(rb);
+  }
+  fallY = Math.min(...tops.map((t) => t.y)) - 1.2;
+  plats.forEach((p, i) => {
+    buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
+    for (const st of p.structures ?? []) buildStructure(tops[i], st);
+  });
+  for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br);
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
-  for (const st of def.structures ?? []) buildStructure(st);
 
   totalBlocks = blocks.length + plates.length;
-  // Frame the camera on the tallest point of the level.
-  let top = starRig ? starRig.top : ROCK_TOP;
-  for (const b of blocks) {
-    const box = new THREE.Box3().setFromObject(b.mesh);
-    top = Math.max(top, box.max.y);
-  }
-  setFraming(top);
+  // Frame the camera on everything in the level.
+  const frame = new THREE.Box3();
+  for (const t of tops) frame.expandByPoint(new THREE.Vector3(t.x - t.w / 2, t.y - 0.6, t.z + t.d / 2)).expandByPoint(new THREE.Vector3(t.x + t.w / 2, t.y, t.z - t.d / 2));
+  if (starRig) frame.expandByPoint(new THREE.Vector3(0, starRig.top, ROCK_Z));
+  for (const b of blocks) frame.union(new THREE.Box3().setFromObject(b.mesh));
+  setFraming(frame);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
-  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * 0.3 + adobe * 0.3 + 4));
+  // Each extra rock is more aiming, so a couple more shots for each.
+  const perBlock = tops.length > 1 ? 0.4 : 0.3;
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 4)) + (tops.length - 1) * 2;
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
@@ -1334,7 +1439,7 @@ function step(dt: number) {
     for (const b of blocks) {
       if (b.dead) continue;
       const p = b.body.translation();
-      if (p.y < ROCK_TOP - 1.2 || Math.abs(p.x) > 30 || Math.abs(p.z - ROCK_Z) > 30) {
+      if (p.y < fallY || Math.abs(p.x) > 30 || Math.abs(p.z - ROCK_Z) > 30) {
         removeBlock(b, 'fell');
       }
     }

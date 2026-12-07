@@ -89,6 +89,7 @@ export function resize() {
   baseFov = Math.min(88, Math.max(minV, vForWidth));
   camera.fov = baseFov + frameNow;
   camera.updateProjectionMatrix();
+  updateFraming();
 }
 
 // Catch every size change, including Safari's toolbars showing and hiding.
@@ -102,13 +103,49 @@ export function addShake(amount: number) {
   shake = Math.max(shake, amount);
 }
 
-// Tall towers: the view widens a little so the top stays clear of the HUD.
-const SAFE_TOP = ROCK_TOP + 6.4;
+// Big levels: the view widens until the whole layout fits, with its top clear
+// of the HUD. The camera itself stays put behind the gun.
 let frameTarget = 0;
 let frameNow = 0;
 let baseFov = 50;
-export function setFraming(topY: number) {
-  frameTarget = Math.min(16, Math.max(0, topY - SAFE_TOP) * 6);
+let frameBox: THREE.Box3 | null = null;
+// Deep levels: the camera rises so you can see the back rocks over the front ones.
+let liftTarget = 0;
+let liftNow = 0;
+const camPos = new THREE.Vector3();
+function camAt(lift: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3) {
+  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8, CAM_POS.z + lift * 0.9);
+  look.set(CAM_LOOK.x, CAM_LOOK.y + extra * 0.05 - lift * 0.3, CAM_LOOK.z);
+}
+const probeLook = new THREE.Vector3();
+const FRAME_TOP = 0.58;
+const FRAME_SIDE = 0.9;
+const probe = new THREE.PerspectiveCamera();
+const corner = new THREE.Vector3();
+function fits(extra: number) {
+  probe.copy(camera);
+  probe.fov = baseFov + extra;
+  camAt(liftTarget, extra, probe.position, probeLook);
+  probe.lookAt(probeLook);
+  probe.updateProjectionMatrix();
+  probe.updateMatrixWorld();
+  const b = frameBox!;
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(probe);
+    if (corner.y > FRAME_TOP || Math.abs(corner.x) > FRAME_SIDE) return false;
+  }
+  return true;
+}
+function updateFraming() {
+  if (!frameBox) return;
+  let extra = 0;
+  while (extra < 24 && !fits(extra)) extra += 0.5;
+  frameTarget = extra;
+}
+export function setFraming(box: THREE.Box3) {
+  frameBox = box.clone();
+  liftTarget = THREE.MathUtils.clamp((ROCK_Z - 1.5 - box.min.z) * 0.4, 0, 2.8);
+  updateFraming();
 }
 const camLook = new THREE.Vector3();
 
@@ -120,9 +157,9 @@ export function updateCamera(dt: number) {
     camera.fov = baseFov + frameNow;
     camera.updateProjectionMatrix();
   }
-  camLook.copy(CAM_LOOK);
-  camLook.y += frameNow * 0.05;
-  camera.position.copy(CAM_POS);
+  liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
+  camAt(liftNow, frameNow, camPos, camLook);
+  camera.position.copy(camPos);
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;
   camera.lookAt(camLook);
@@ -136,12 +173,12 @@ sunLight.position.set(9, 22, 6);
 sunLight.target.position.set(0, 4, ROCK_Z);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.camera.left = -14;
-sunLight.shadow.camera.right = 14;
-sunLight.shadow.camera.top = 16;
-sunLight.shadow.camera.bottom = -10;
+sunLight.shadow.camera.left = -17;
+sunLight.shadow.camera.right = 17;
+sunLight.shadow.camera.top = 20;
+sunLight.shadow.camera.bottom = -12;
 sunLight.shadow.camera.near = 1;
-sunLight.shadow.camera.far = 60;
+sunLight.shadow.camera.far = 75;
 sunLight.shadow.bias = -0.0008;
 scene.add(sunLight, sunLight.target);
 
@@ -514,21 +551,23 @@ shadowBlob.rotation.x = -Math.PI / 2;
 shadowBlob.position.set(0, 0.02, ROCK_Z);
 scene.add(shadowBlob);
 
-/** Rebuilds the floating rock so its flat top fits the tower footprint. */
-export function setRock(width: number, depth: number) {
-  rock.clear();
+const shadowBlobs: THREE.Mesh[] = [shadowBlob];
+
+/** One floating rock: a slab with a snow cap over a jagged cone that tapers to the sand. */
+function oneRock(x: number, top: number, z: number, width: number, depth: number) {
   const slab = new THREE.Mesh(new RoundedBoxGeometry(width, 0.6, depth, 3, 0.18), slabMat);
-  slab.position.set(0, ROCK_TOP - 0.3, ROCK_Z);
+  slab.position.set(x, top - 0.3, z);
   slab.castShadow = slab.receiveShadow = true;
+  const coneH = top - 0.7;
   const coneR = Math.max(width, depth) * 0.72;
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(coneR, 0.25, ROCK_TOP - 0.7, 6, 3), rockMat);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(coneR, 0.25, coneH, 6, 3), rockMat);
   cone.scale.set(width / (coneR * 1.45), 1, depth / (coneR * 1.45));
-  cone.position.set(0, (ROCK_TOP - 0.6) / 2 + 0.25, ROCK_Z);
+  cone.position.set(x, top - 0.55 - coneH / 2, z);
   cone.castShadow = true;
   // Rough up the cone so it reads as rock
   const pos = cone.geometry.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
-    if (pos.getY(i) < (ROCK_TOP - 0.7) / 2 - 0.01) {
+    if (pos.getY(i) < coneH / 2 - 0.01) {
       pos.setX(i, pos.getX(i) * (0.85 + Math.random() * 0.3));
       pos.setZ(i, pos.getZ(i) * (0.85 + Math.random() * 0.3));
     }
@@ -536,10 +575,72 @@ export function setRock(width: number, depth: number) {
   cone.geometry.computeVertexNormals();
   // A layer of snow on top that spills a little over the edges
   const snow = new THREE.Mesh(new RoundedBoxGeometry(width + 0.1, 0.12, depth + 0.1, 3, 0.05), snowCapMat);
-  snow.position.set(0, ROCK_TOP - 0.055, ROCK_Z);
+  snow.position.set(x, top - 0.055, z);
   snow.receiveShadow = true;
   rock.add(slab, snow, cone);
-  shadowBlob.scale.set(width * 0.6, depth * 0.6, 1);
+}
+
+/** Rebuilds the floating rocks so each flat top fits its part of the level. */
+export function setRock(tops: { x: number; y: number; z: number; w: number; d: number }[]) {
+  rock.clear();
+  for (const b of shadowBlobs.splice(1)) scene.remove(b);
+  tops.forEach((t, i) => {
+    oneRock(t.x, t.y, t.z, t.w, t.d);
+    const blob = i === 0 ? shadowBlob : shadowBlob.clone();
+    if (i > 0) {
+      scene.add(blob);
+      shadowBlobs.push(blob);
+    }
+    blob.position.set(t.x, 0.02 + i * 0.002, t.z);
+    blob.scale.set(t.w * 0.6, t.d * 0.6, 1);
+  });
+}
+
+// Bridges and stairs between rocks
+const ropeMat = toon({ color: '#c9a36b' });
+const postMat = toon({ color: '#7a4a24' });
+const stairMat = toon({ map: tex.slabTexture() });
+const stairSnow = toon({ color: '#fbfaff' });
+
+/** Posts and rope rails along both sides of a bridge deck (added to the deck so they fall with it). */
+export function addBridgeRails(deck: THREE.Object3D, w: number, d: number, alongX: boolean) {
+  const len = alongX ? w : d;
+  const half = (alongX ? d : w) / 2 - 0.06;
+  const posts = Math.max(2, Math.round(len / 0.9) + 1);
+  const postGeo = new THREE.CylinderGeometry(0.045, 0.05, 0.55, 6);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < posts; i++) {
+      const t = -len / 2 + 0.12 + ((len - 0.24) * i) / (posts - 1);
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(alongX ? t : side * half, 0.32, alongX ? side * half : t);
+      post.castShadow = true;
+      deck.add(post);
+    }
+    // A rope that sags a little between the end posts
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = -len / 2 + 0.12 + ((len - 0.24) * i) / 12;
+      const sag = 0.08 * Math.sin((Math.PI * i) / 12);
+      pts.push(new THREE.Vector3(alongX ? t : side * half, 0.56 - sag, alongX ? side * half : t));
+    }
+    const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.025, 5), ropeMat);
+    deck.add(rope);
+  }
+}
+
+export function makeStairs() {
+  const g = new THREE.Group();
+  rock.add(g);
+  return g;
+}
+
+export function addStep(g: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, d: number) {
+  const step = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.05), stairMat);
+  step.position.set(x, y, z);
+  step.castShadow = step.receiveShadow = true;
+  const snow = new THREE.Mesh(new RoundedBoxGeometry(w + 0.04, 0.06, d + 0.04, 2, 0.02), stairSnow);
+  snow.position.set(x, y + h / 2 - 0.02, z);
+  g.add(step, snow);
 }
 
 // ---------------------------------------------------------------- blocks

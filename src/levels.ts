@@ -17,10 +17,35 @@ export type Structure =
   | { type: 'office'; x: number; w: number; d: number; floors: number }
   | { type: 'tower'; x: number; w: number; d: number; floors: number };
 
+/** A floating rock of its own. x is its centre left to right, z how far it sits
+ *  behind the front rock, y how much higher its top is. w and d size the rock
+ *  (they default to fit the rows). Everything else works like a one-rock level. */
+export interface Platform {
+  x: number;
+  z?: number;
+  y?: number;
+  w?: number;
+  d?: number;
+  depth?: number;
+  rows?: string[];
+  structures?: Structure[];
+}
+
+/** Joins two platforms (by index). Level ones get a wooden bridge you can knock
+ *  out, with `rows` stacked on its middle; ones that climb get stairs. */
+export interface Bridge {
+  a: number;
+  b: number;
+  rows?: string[];
+}
+
 export interface LevelDef {
   ammo: number;
   depth: number;
   rows: string[];
+  /** Several rocks: when set, rows/structures above are ignored. */
+  platforms?: Platform[];
+  bridges?: Bridge[];
   /** Rock width for structure levels (block levels size the rock from the rows). */
   width?: number;
   structures?: Structure[];
@@ -48,9 +73,31 @@ export const LEVELS: LevelDef[] = [
   { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC'] },
   { ammo: 12, depth: 2, rows: ['.G.', 'GCG', 'GCG', 'CGC', 'CGC', 'CCC'] },
   { ammo: 7, depth: 2, rows: [], width: 5, structures: [{ type: 'house', x: 0, w: 3.5, d: 2 }] },
+  // Twin rocks with a bridge
+  {
+    ammo: 12,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -3.1, rows: ['.C.', 'CCC', 'CCC'] },
+      { x: 3.1, rows: ['.C.', 'CCC', 'CCC'] },
+    ],
+    bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
+  },
   { ammo: 12, depth: 2, rows: ['.B.', '.B.', 'BCB', 'BCB', 'CCC', 'CCC'] },
   { ammo: 12, depth: 2, rows: ['.O.', '.C.', 'OCO', '|C|', 'PCP', 'CCC'] },
   { ammo: 12, depth: 2, rows: ['.C.', 'CTC', 'CCC', 'CCC', 'CTC', 'CCC'] },
+  // Two tiers: a low wall in front, a tower up the stairs behind it
+  {
+    ammo: 14,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: 0, rows: ['C.C.C', 'CCCCC'] },
+      { x: 0, z: 5, y: 2.6, rows: ['.B.', 'CGC', 'CCC', 'CTC', 'CCC'] },
+    ],
+    bridges: [{ a: 0, b: 1 }],
+  },
   { ammo: 9, depth: 1, rows: [], star: true },
   { ammo: 10, depth: 2, rows: [], width: 5, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
   { ammo: 14, depth: 2, rows: ['.S.', 'SCS', 'SCS', 'SGS', 'SCS', 'SSS'] },
@@ -58,6 +105,32 @@ export const LEVELS: LevelDef[] = [
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
   { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
   { ammo: 12, depth: 1, rows: [], star: 'polish' },
+  // Across the canyon: a house and an office joined by a bridge
+  {
+    ammo: 14,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -3.4, w: 3.8, structures: [{ type: 'house', x: 0, w: 3, d: 2 }] },
+      { x: 3.4, w: 3.8, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
+    ],
+    bridges: [{ a: 0, b: 1, rows: ['B', 'C', 'C'] }],
+  },
+  // Three tiers climbing away from you
+  {
+    ammo: 18,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: 0, rows: ['C...C', 'CC.CC'] },
+      { x: 0, z: 4.5, y: 2.2, depth: 1, rows: ['.C.', 'CGC'] },
+      { x: 0, z: 9, y: 4.4, depth: 1, rows: ['^.^', 'C.C', '|.|', 'P.P', 'CCC'] },
+    ],
+    bridges: [
+      { a: 0, b: 1 },
+      { a: 1, b: 2 },
+    ],
+  },
   { ammo: 16, depth: 2, rows: ['.S.', 'SSS', 'CCC', 'CTC', 'CCC', 'SCS', 'SSS'] },
   { ammo: 18, depth: 2, rows: ['B.B.B', 'C.C.C', 'CGCGC', 'CCCCC', 'CCTCC', 'CCCCC'] },
   {
@@ -73,7 +146,37 @@ export const LEVELS: LevelDef[] = [
   { ammo: 20, depth: 2, rows: ['..T..', '.CCC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
   { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
   { ammo: 10, depth: 1, rows: [], star: 'propeller' },
+  // Three rocks in a row, two bridges, a tall tower in the middle
+  {
+    ammo: 20,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -4.7, rows: ['C.C', 'CGC', 'CCC'] },
+      { x: 0, rows: ['.T.', '.C.', 'CGC', 'CSC', 'CCC', 'SCS'] },
+      { x: 4.7, rows: ['C.C', 'CGC', 'CCC'] },
+    ],
+    bridges: [
+      { a: 0, b: 1, rows: ['O', 'C'] },
+      { a: 1, b: 2, rows: ['O', 'C'] },
+    ],
+  },
   { ammo: 18, depth: 2, rows: ['.O.O.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
+  // The big one: a wide, deep fort with a keep up the stairs behind it
+  {
+    ammo: 24,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: 0, depth: 3, rows: ['B.C.C.B', 'CCCGCCC'] },
+      { x: -3.4, z: 6, y: 2.6, rows: ['.C.', 'CGC', 'CCC'] },
+      { x: 0.6, z: 6.5, y: 3.8, w: 3.3, rows: ['.^.', '.C.', 'CTC', 'C|C', 'CPC', 'CCC'] },
+    ],
+    bridges: [
+      { a: 0, b: 2 },
+      { a: 1, b: 2 },
+    ],
+  },
   // Downtown
   {
     ammo: 16,
@@ -109,6 +212,7 @@ function generateLevel(index: number): LevelDef {
     return { ammo: plates + Math.max(2, 5 - Math.floor((index - 14) / 8)), depth: 1, rows: [], star: kind };
   }
   const rnd = mulberry32(index * 9973 + 17);
+  if (index % 4 === 3) return multiRock(rnd);
   // Every fourth endless level is a bit of town.
   if (index % 4 === 0) {
     const pick = Math.floor(rnd() * 4);
@@ -121,11 +225,68 @@ function generateLevel(index: number): LevelDef {
     ];
     return towns[pick];
   }
-  // Tall and narrow: 3 or 5 wide, 5 to 9 high. Built from the bottom up so every
-  // block has something under it.
   const cols = rnd() < 0.5 ? 3 : 5;
-  const height = 5 + Math.floor(rnd() * 5);
   const depth = rnd() < 0.3 ? 1 : 2;
+  const rows = tower(rnd, cols, 5 + Math.floor(rnd() * 5));
+  const front = rows.join('').replace(/[.=|]/g, '').length;
+  return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
+}
+
+/** Endless levels on several rocks: twins with a bridge, tiers with stairs, or three in a row. */
+function multiRock(rnd: () => number): LevelDef {
+  const kind = Math.floor(rnd() * 4);
+  const base = { ammo: 14, depth: 2, rows: [] as string[] };
+  const bridgeRows = () => (rnd() < 0.5 ? ['C', 'C'] : rnd() < 0.5 ? ['O', 'C'] : ['B', 'C']);
+  if (kind === 0) {
+    return {
+      ...base,
+      platforms: [
+        { x: -3.1, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 4)) },
+        { x: 3.1, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 4)) },
+      ],
+      bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
+    };
+  }
+  if (kind === 1) {
+    return {
+      ...base,
+      platforms: [
+        { x: 0, w: 5.3, rows: tower(rnd, 5, 2) },
+        { x: 0, z: 5, y: 2.6, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+      ],
+      bridges: [{ a: 0, b: 1 }],
+    };
+  }
+  if (kind === 2) {
+    return {
+      ...base,
+      platforms: [
+        { x: 0, w: 5.3, rows: tower(rnd, 5, 2) },
+        { x: 0, z: 4.5, y: 2.2, depth: 1, rows: tower(rnd, 3, 2) },
+        { x: 0, z: 9, y: 4.4, depth: 1, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 2)) },
+      ],
+      bridges: [
+        { a: 0, b: 1 },
+        { a: 1, b: 2 },
+      ],
+    };
+  }
+  return {
+    ...base,
+    platforms: [
+      { x: -4.7, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 2)) },
+      { x: 0, rows: tower(rnd, 3, 5 + Math.floor(rnd() * 3)) },
+      { x: 4.7, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 2)) },
+    ],
+    bridges: [
+      { a: 0, b: 1, rows: bridgeRows() },
+      { a: 1, b: 2, rows: bridgeRows() },
+    ],
+  };
+}
+
+/** A tall, narrow stack, built from the bottom up so every block has something under it. */
+function tower(rnd: () => number, cols: number, height: number): string[] {
   const pick = (): string => {
     const r = rnd();
     if (r < 0.5) return 'C';
@@ -161,8 +322,7 @@ function generateLevel(index: number): LevelDef {
   }
   // A gingerbread roof on top now and then.
   if (rnd() < 0.4) rows.unshift(rows[0].replace(/[^.]/g, (c) => (c === 'O' || c === '|' ? '.' : '^')));
-  const front = rows.join('').replace(/[.=|]/g, '').length;
-  return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
+  return rows;
 }
 
 export function getLevel(index: number): LevelDef {
