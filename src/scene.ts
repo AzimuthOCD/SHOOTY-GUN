@@ -1636,6 +1636,52 @@ export function addTreeFrame(x: number, y: number, z: number, height: number, ar
   rock.add(g);
 }
 
+/** A 3-gun spinner: big paddle hanging under a horizontal axle, a small one above it. */
+export const SPINNER = { axle: 1.5, bigW: 0.7, bigH: 0.6, bigY: -0.78, smallW: 0.36, smallH: 0.32, smallY: 0.56, t: 0.05, span: 1.3 };
+
+/** The spinning part. Origin at the axle, so it turns about its own x axis. */
+export function makeSpinnerMesh(index: number) {
+  const S = SPINNER;
+  const big = new THREE.BoxGeometry(S.bigW, S.bigH, S.t);
+  big.translate(0, S.bigY, 0);
+  const m = new THREE.Mesh(big, steelPaint[index % 2 === 0 ? 3 : 0]);
+  const small = new THREE.Mesh(new THREE.BoxGeometry(S.smallW, S.smallH, S.t), steelPaint[index % 2 === 0 ? 0 : 3]);
+  small.position.y = S.smallY;
+  m.add(small);
+  // The strap that runs through the hub from one paddle to the other
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.1, S.smallY - S.bigY - S.bigH / 2, 0.04), steelEdge);
+  strap.position.set(0, (S.smallY + S.bigY + S.bigH / 2) / 2, -S.t / 2 - 0.02);
+  m.add(strap);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 12), steelEdge);
+  hub.rotation.z = Math.PI / 2;
+  hub.position.z = -0.05;
+  m.add(hub);
+  m.traverse((o) => (o.castShadow = true));
+  scene.add(m);
+  return m;
+}
+
+/** The spinner's stand: two posts and the axle bar across the top. */
+export function addSpinnerFrame(x: number, y: number, z: number) {
+  const S = SPINNER;
+  const g = new THREE.Group();
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, S.span + 0.1, 8), frameMat);
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, S.axle, -0.05);
+  g.add(bar);
+  for (const sx of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, S.axle + 0.08, 0.1), frameMat);
+    post.position.set((sx * S.span) / 2, (S.axle + 0.08) / 2, -0.05);
+    g.add(post);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.8), frameMat);
+    foot.position.set((sx * S.span) / 2, 0.03, -0.05);
+    g.add(foot);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  g.position.set(x, y, z);
+  rock.add(g);
+}
+
 /** A grey spot where the ball knocked the paint off. `local` is in the steel's frame, on its face. */
 export function chipPaint(mesh: THREE.Object3D, local: THREE.Vector3, r: number, faceZ: number) {
   const c = new THREE.Mesh(chipGeo, chipMat);

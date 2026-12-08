@@ -33,6 +33,7 @@ export type SteelDef =
   | { type: 'ipsc'; x: number; z?: number; hits?: number }
   | { type: 'rack'; x: number; z?: number }
   | { type: 'tree'; x: number; z?: number }
+  | { type: 'spinner'; x: number; z?: number }
   | { type: 'star'; x: number; z?: number; kind?: 'texas' | 'polish' | 'propeller' };
 
 export interface Platform {
@@ -220,6 +221,20 @@ const STAGES: LevelDef[] = [
       { x: 3, z: 7, y: 2.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
       { x: -9, z: 28, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 9, z: 38, y: 4.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },  {
+    stage: 'SPINNER SALOON',
+    tip: 'Spinners count when they go over the top. Hit the big paddle low, then again before it swings back.',
+    ammo: 24,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 0, w: 2.4, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
+      { x: -2.2, z: 6, y: 2, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 2.6, z: 7, y: 2.6, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 7, z: 26, y: 2.5, w: 2.4, d: 1.6, far: true, steel: [{ type: 'spinner', x: 0 }] },
     ],
   },
 ];
@@ -423,6 +438,7 @@ export const LEVELS: LevelDef[] = [
   STAGES[8],
   STAGES[9],
   STAGES[10],
+  STAGES[11],
 ];
 
 // Each puzzle slots in after one of the levels above (counted before any go in),

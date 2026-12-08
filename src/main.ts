@@ -38,6 +38,9 @@ import {
   makeRackPlate,
   addRackFrame,
   makePaddle,
+  makeSpinnerMesh,
+  addSpinnerFrame,
+  SPINNER,
   addTreeFrame,
   chipPaint,
   makeFarArrow,
@@ -322,6 +325,8 @@ interface Steel {
   push: THREE.Vector3;
   arrow: THREE.Object3D | null;
   arrowY: number;
+  /** A spinner swings on its axle instead of falling over. theta is about x, 0 hanging down. */
+  spin?: { theta: number; omega: number; done: boolean };
 }
 let steels: Steel[] = [];
 const steelByCollider = new Map<number, Steel>();
@@ -785,8 +790,10 @@ function addSteel(
   pos: THREE.Vector3,
   collider: RAPIER.ColliderDesc,
   opts: { size: Steel['size']; need: number; far: boolean; faceZ: number; push: THREE.Vector3; arrowY?: number },
+  kinematic = false,
 ) {
-  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z));
+  const desc = kinematic ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
+  const body = world.createRigidBody(desc.setTranslation(pos.x, pos.y, pos.z));
   const c = world.createCollider(collider.setDensity(5).setFriction(0.6).setRestitution(0.1).setActiveEvents(STEEL_GROUP_EVENTS), body);
   mesh.position.copy(pos);
   const st: Steel = {
@@ -832,6 +839,25 @@ function buildSteel(o: Top, sd: SteelDef, far: boolean) {
     );
     return steel;
   }
+  if (sd.type === 'spinner') {
+    addSpinnerFrame(x, o.y, z);
+    const S = SPINNER;
+    const pos = new THREE.Vector3(x, o.y + S.axle, z);
+    const st = addSteel(
+      makeSpinnerMesh(steels.length),
+      pos,
+      RAPIER.ColliderDesc.cuboid(S.bigW / 2, S.bigH / 2, S.t / 2 + 0.02).setTranslation(0, S.bigY, 0),
+      { size: 'big', need: 1, far, faceZ: S.t / 2, push: new THREE.Vector3(0, 0, -1), arrowY: 1.1 },
+      true,
+    );
+    const c2 = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(S.smallW / 2, S.smallH / 2, S.t / 2 + 0.02).setTranslation(0, S.smallY, 0).setActiveEvents(STEEL_GROUP_EVENTS),
+      st.body,
+    );
+    steelByCollider.set(c2.handle, st);
+    st.spin = { theta: 0, omega: 0, done: false };
+    return st;
+  }
   if (sd.type === 'rack') {
     const gap = 0.56;
     const plateY = o.y + 1.05;
@@ -871,13 +897,19 @@ function buildSteel(o: Top, sd: SteelDef, far: boolean) {
 const steelInv = new THREE.Quaternion();
 /** A ball rang the steel: gong, a chip of paint knocked off, and down it goes once it's had enough. */
 function hitSteel(st: Steel, ball: Ball | null) {
-  if (st.down) return;
+  if (st.down && !st.spin) return;
   if (ball) {
     if (ball.battered.has(st)) return;
     ball.battered.add(st);
   }
   st.hits += ball && ball.r > BALL_R ? 2 : 1;
   const p = v3(st.body);
+  if (st.spin && ball) {
+    // Hit below the axle and the big paddle swings back and up; hit the little top paddle and it goes the other way.
+    const lever = p.y - ball.body.translation().y;
+    const punch = Math.min(1.3, Math.max(0.5, ball.prevSpeed / BALL_SPEED)) * (ball.r > BALL_R ? 2 : 1);
+    st.spin.omega += SPIN_KICK * lever * punch;
+  }
   const dist = p.distanceTo(GUN_PIVOT);
   sfx.gong(st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1));
   if (ball) {
@@ -892,8 +924,44 @@ function hitSteel(st: Steel, ball: Ball | null) {
     const v = ball.body.linvel();
     ball.body.setLinvel({ x: v.x * 0.15, y: Math.min(v.y, 0) * 0.2, z: Math.abs(v.z) * 0.12 }, true);
   }
+  if (st.spin) return;
   if (st.hits >= st.need) knockDown(st);
   else st.wobble = 1;
+}
+
+/** How hard a ball shoves a spinner per unit of lever below the axle. */
+const SPIN_KICK = 8.5;
+const SPIN_G = 12; // g over the paddle's effective length
+const SPIN_DRAG = 0.55;
+
+/** Swing every spinner on its axle. Over the top once and it counts. */
+function stepSpinners(dt: number) {
+  for (const st of steels) {
+    const sp = st.spin;
+    if (!sp) continue;
+    if (Math.abs(sp.omega) < 1e-3 && Math.abs(sp.theta) < 1e-3) continue;
+    sp.omega += (-SPIN_G * Math.sin(sp.theta) - (sp.done ? 0.25 : SPIN_DRAG) * sp.omega) * dt;
+    sp.theta += sp.omega * dt;
+    if (!sp.done && Math.abs(sp.theta) > Math.PI) spunOver(st);
+    // Keep the angle near zero so it settles back cleanly after a few loops
+    if (sp.theta > Math.PI) sp.theta -= Math.PI * 2;
+    else if (sp.theta < -Math.PI) sp.theta += Math.PI * 2;
+    st.body.setNextKinematicRotation({ x: Math.sin(sp.theta / 2), y: 0, z: 0, w: Math.cos(sp.theta / 2) });
+  }
+}
+
+function spunOver(st: Steel) {
+  st.spin!.done = true;
+  st.down = true;
+  if (st.arrow) {
+    disposeMesh(st.arrow);
+    st.arrow = null;
+  }
+  cleared++;
+  saveData.coins += st.far ? 4 : 2;
+  toast(st.far ? 'LONG SPIN!' : 'SPUN!');
+  burst(v3(st.body), '#ffe14d', 14, 7, 0.1, 12);
+  updateHud();
 }
 
 function knockDown(st: Steel) {
@@ -1200,7 +1268,11 @@ function explode(bl: PendingBlast) {
     const k = (1 - d / radius) * rb.body.mass();
     rb.body.applyImpulse({ x: dir.x * power * k, y: (dir.y * power + 3) * k, z: dir.z * power * k }, true);
   }
-  for (const st of steels) if (!st.down && v3(st.body).distanceTo(pos) < radius) knockDown(st);
+  for (const st of steels) {
+    if (st.down || v3(st.body).distanceTo(pos) >= radius) continue;
+    if (st.spin) st.spin.omega += pos.z > st.body.translation().z ? 14 : -14;
+    else knockDown(st);
+  }
   for (const b of [...blocks]) {
     if (b.dead) continue;
     const p = v3(b.body);
@@ -2265,6 +2337,7 @@ function physicsStep() {
     const v = b.body.linvel();
     b.prevSpeed = Math.hypot(v.x, v.y, v.z);
   }
+  stepSpinners(STEP);
   world.step(events);
   handleCollisions();
 }
@@ -2507,7 +2580,9 @@ void boot();
         .filter((st) => !st.down)
         .map((st) => {
           const t = st.body.translation();
-          return { x: t.x, y: t.y, z: t.z, size: st.size, far: st.far, hits: st.hits };
+          // A spinner's target spot is the middle of its big paddle.
+          const y = st.spin ? t.y + SPINNER.bigY : t.y;
+          return { x: t.x, y, z: t.z, size: st.size, far: st.far, hits: st.hits, spin: st.spin ? +st.spin.theta.toFixed(2) : undefined };
         }),
     };
   },
