@@ -88,7 +88,7 @@ const STAGES: LevelDef[] = [
   },
   {
     stage: 'DUELING REINDEER',
-    ammo: 24,
+    ammo: 28,
     depth: 1,
     rows: [],
     platforms: [
@@ -134,6 +134,84 @@ const STAGES: LevelDef[] = [
       { x: -7, z: 18, y: 1.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 6, z: 28, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
       { x: -1, z: 40, y: 5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'EL PRESIDENTE NAVIDAD',
+    ammo: 12,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 0, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -5, z: 22, y: 2, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'TREE LOT SHOWDOWN',
+    ammo: 36,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -3.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 3.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: -2.2, z: 6, y: 1.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 2.2, z: 6, y: 1.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'PLATE RACK PARTY',
+    ammo: 30,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -2.4, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: 2.4, z: 4, y: 1.4, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: -1, z: 8, y: 2.9, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: 7.5, z: 26, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'STAR SPANGLED SLEIGH',
+    ammo: 40,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -4.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: 0, w: 2.4, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 4.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'propeller' }] },
+      { x: 0, z: 10, y: 5.6, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'polish' }] },
+    ],
+  },
+  {
+    stage: 'CANYON CROSSING',
+    ammo: 26,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 0, z: 6, y: 2.2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: -8, z: 24, y: 2, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 8, z: 34, y: 3.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 0, z: 46, y: 6, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+    bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
+  },
+  {
+    stage: "SANTA'S SUPER SQUAD",
+    ammo: 44,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -4.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 0, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 4.6, w: 3.3, rows: ['.T.', 'CGC', 'CCC'] },
+      { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: 3, z: 7, y: 2.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: -9, z: 28, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 9, z: 38, y: 4.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
 ];
@@ -277,6 +355,13 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   STAGES[3],
+  // A full Christmas match: six more stages back to back
+  STAGES[5],
+  STAGES[6],
+  STAGES[7],
+  STAGES[8],
+  STAGES[9],
+  STAGES[10],
 ];
 
 
