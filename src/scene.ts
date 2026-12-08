@@ -933,6 +933,32 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
   return mesh;
 }
 
+// ---------------------------------------------------------------- rubble
+
+// Rubble chunks share two unit shapes and one material per colour, scaled per piece.
+const chunkBox = new THREE.BoxGeometry(1, 1, 1);
+const chunkRock = new THREE.IcosahedronGeometry(0.62, 0);
+const chunkMats = new Map<string, THREE.Material>();
+function chunkMat(color: string, clear: boolean) {
+  const key = color + (clear ? '~' : '');
+  let m = chunkMats.get(key);
+  if (!m) {
+    m = toon(clear ? { color, transparent: true, opacity: 0.6 } : { color });
+    m.userData.shared = true;
+    chunkMats.set(key, m);
+  }
+  return m;
+}
+/** A broken-off chunk: a splinter of box for most things, a lumpy rock for stone. */
+export function makeChunkMesh(color: string, sx: number, sy: number, sz: number, opts: { rocky?: boolean; clear?: boolean } = {}) {
+  const mesh = new THREE.Mesh(opts.rocky ? chunkRock : chunkBox, chunkMat(color, !!opts.clear));
+  mesh.scale.set(sx, sy, sz);
+  mesh.castShadow = !opts.clear;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
 export function disposeMesh(mesh: THREE.Object3D) {
   scene.remove(mesh);
   // Dented blocks have a geometry of their own; everything else shares one.

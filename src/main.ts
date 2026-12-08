@@ -20,6 +20,7 @@ import {
   fireball,
   makeBallMesh,
   makeBlockMesh,
+  makeChunkMesh,
   roofPoints,
   addLights,
   addWreath,
@@ -330,6 +331,8 @@ const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with eac
 // Plates don't touch balls in the physics at all: a hit is detected by hand and the
 // plate pops off cleanly, so none of the ball's push ever reaches the star's arms.
 const PLATE_GROUP = (0x0004 << 16) | 0xfff9;
+// Blocks touch everything; the bit is so rubble can leave them out.
+const BLOCK_GROUPS = (0x0008 << 16) | 0xffff;
 const PLATE_T = 0.12;
 const ballByCollider = new Map<number, Ball>();
 
@@ -371,6 +374,7 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   if (kind === 'ice') shape.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
   // Every piece reports collisions so it can make a sound when it lands or gets knocked.
   shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+  shape.setCollisionGroups(BLOCK_GROUPS);
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
@@ -432,6 +436,8 @@ function buildStructure(o: Top, st: Structure) {
 
 function clearWorld() {
   for (const b of blocks) {
+    // Dead ones are already gone, or lying in the desert as rubble.
+    if (b.dead) continue;
     world.removeRigidBody(b.body);
     disposeMesh(b.mesh);
   }
@@ -472,6 +478,11 @@ function clearWorld() {
   }
   steels = [];
   steelByCollider.clear();
+  for (const rb of rubble) {
+    world.removeRigidBody(rb.body);
+    disposeMesh(rb.mesh);
+  }
+  rubble = [];
   blocks = [];
   balls = [];
   blasts = [];
@@ -1049,8 +1060,15 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crac
   if (b.dead) return;
   b.dead = true;
   const pos = v3(b.body);
-  world.removeRigidBody(b.body);
-  disposeMesh(b.mesh);
+  for (const [h, x] of blockByCollider) if (x === b) blockByCollider.delete(h);
+  if (how === 'fell') {
+    // Off the rock: it's cleared, but it keeps tumbling down and lies in the desert.
+    keepAsRubble(b.body, b.mesh);
+  } else {
+    breakIntoRubble(b, pos, how);
+    world.removeRigidBody(b.body);
+    disposeMesh(b.mesh);
+  }
   if (!isTarget(b)) {
     // The weight just drops away: nothing to collect.
     wakeAll();
@@ -1081,6 +1099,86 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crac
   if (b.kind === 'tnt' && how !== 'boom') queueBlast(pos, 0);
 }
 
+// ---------------------------------------------------------------- rubble
+
+/** Everything knocked off or broken stays on the ground as rubble. It's scenery:
+ *  it doesn't count, cannonballs pass through it, and the oldest goes once there's a lot. */
+interface Rubble {
+  body: RAPIER.RigidBody;
+  mesh: THREE.Mesh;
+}
+let rubble: Rubble[] = [];
+const RUBBLE_MAX = 280;
+// Rubble has a group of its own. It lands on rocks, the ground and other rubble, but
+// cannonballs and live pieces go straight through it, so it never changes a shot.
+const RUBBLE_GROUPS = (0x0010 << 16) | 0xfff5;
+
+function keepAsRubble(body: RAPIER.RigidBody, mesh: THREE.Mesh) {
+  for (let i = 0; i < body.numColliders(); i++) {
+    const c = body.collider(i);
+    c.setCollisionGroups(RUBBLE_GROUPS);
+    c.setActiveEvents(RAPIER.ActiveEvents.NONE);
+  }
+  body.setAngularDamping(0.6);
+  rubble.push({ body, mesh });
+  while (rubble.length > RUBBLE_MAX) {
+    const old = rubble.shift()!;
+    world.removeRigidBody(old.body);
+    disposeMesh(old.mesh);
+  }
+}
+
+const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolean; clear?: boolean; flat?: boolean }>> = {
+  crate: { colors: ['#c89a5b'] },
+  stone: { rocky: true },
+  pillar: { rocky: true, colors: ['#f5ecd7', '#ffc21a'] },
+  glass: { clear: true, flat: true },
+  ice: { clear: true, flat: true },
+  snowball: { rocky: true },
+  plank: { flat: true },
+  roof: { colors: ['#9c5a2e', '#fff7f2'] },
+  safe: { colors: ['#5f7286', '#3a4858', '#e5383b'], flat: true },
+  house: { colors: ['#f3e6cf', '#c1502e'] },
+  office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
+  tower: { colors: ['#7fc0ee', '#6b7c8f'] },
+  wallpanel: { colors: ['#efede6', '#d9a066'], flat: true },
+  shingle: { colors: ['#c1502e'] },
+};
+
+/** A broken piece leaves chunks of itself that tumble down and stay. */
+function breakIntoRubble(b: Block, pos: THREE.Vector3, how: 'shatter' | 'boom' | 'poof' | 'crack') {
+  const [w, h, d] = (b.mesh.userData.size as number[]) ?? [BLOCK, BLOCK, BLOCK];
+  const look = RUBBLE_LOOK[b.kind] ?? {};
+  const own = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
+  const colors = [own, ...(look.colors ?? [])];
+  const vol = w * h * (b.kind === 'barrel' || b.kind === 'pillar' ? w : d);
+  const n = THREE.MathUtils.clamp(Math.round(vol * 5), 3, 10);
+  const size = Math.cbrt(vol / n) * 0.85;
+  const v = b.body.linvel();
+  const burnt = how === 'boom';
+  for (let i = 0; i < n; i++) {
+    const sx = size * (0.6 + Math.random() * 0.7);
+    const sy = size * (look.flat ? 0.25 + Math.random() * 0.2 : 0.5 + Math.random() * 0.6);
+    const sz = size * (0.6 + Math.random() * 0.7);
+    const off = new THREE.Vector3((Math.random() - 0.5) * w * 0.6, (Math.random() - 0.5) * h * 0.6, (Math.random() - 0.5) * d * 0.6);
+    const at = pos.clone().add(off);
+    const spread = burnt ? 7 : how === 'shatter' ? 3 : 2;
+    const out = off.clone().normalize().multiplyScalar(spread * (0.4 + Math.random() * 0.6));
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(at.x, at.y, at.z)
+        .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3)))
+        .setLinvel(v.x + out.x, v.y + out.y + (burnt ? 3 : 1), v.z + out.z)
+        .setAngvel({ x: (Math.random() - 0.5) * 8, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 8 }),
+    );
+    const shape = look.rocky ? RAPIER.ColliderDesc.ball(sx * 0.5) : RAPIER.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2);
+    world.createCollider(shape.setDensity(1.5).setFriction(0.8).setRestitution(0.1).setCollisionGroups(RUBBLE_GROUPS), body);
+    const color = burnt ? (Math.random() < 0.6 ? '#3a2a2a' : colors[0]) : colors[i % colors.length];
+    const mesh = makeChunkMesh(color, sx, look.rocky ? sx : sy, look.rocky ? sx : sz, { rocky: look.rocky, clear: look.clear });
+    keepAsRubble(body, mesh);
+  }
+}
+
 function queueBlast(pos: THREE.Vector3, delay: number, radius = 3.2, power = 9) {
   blasts.push({ pos, delay, radius, power });
 }
@@ -1094,6 +1192,14 @@ function explode(bl: PendingBlast) {
     if (pl.attached && v3(pl.body).distanceTo(pos) < radius) dropPlate(pl);
   }
   blastBridges(pos, radius, power);
+  for (const rb of rubble) {
+    const p = v3(rb.body);
+    const d = p.distanceTo(pos);
+    if (d > radius) continue;
+    const dir = p.sub(pos).normalize();
+    const k = (1 - d / radius) * rb.body.mass();
+    rb.body.applyImpulse({ x: dir.x * power * k, y: (dir.y * power + 3) * k, z: dir.z * power * k }, true);
+  }
   for (const st of steels) if (!st.down && v3(st.body).distanceTo(pos) < radius) knockDown(st);
   for (const b of [...blocks]) {
     if (b.dead) continue;
@@ -1197,7 +1303,7 @@ function crush(b: Block, w: Block) {
   for (const n of blocks) {
     if (n.dead || !isTarget(n)) continue;
     const p = n.body.translation();
-    if (Math.abs(p.y - at.y) < 0.5 && Math.hypot(p.x - at.x, p.z - at.z) < 1.1) {
+    if (Math.abs(p.y - at.y) < 0.5 && Math.hypot(p.x - at.x, p.z - at.z) < 1.2) {
       if (n.kind === 'safe') removeBlock(n, 'crack');
       else if (TOUGHNESS[n.kind] <= 5) removeBlock(n, 'poof');
     }
@@ -2193,6 +2299,15 @@ function step(dt: number) {
       }
     }
     blocks = blocks.filter((b) => !b.dead);
+    // Rubble that falls out of the world (off the far edge of the desert) goes.
+    if (rubble.some((rb) => rb.body.translation().y < -20)) {
+      rubble = rubble.filter((rb) => {
+        if (rb.body.translation().y >= -20) return true;
+        world.removeRigidBody(rb.body);
+        disposeMesh(rb.mesh);
+        return false;
+      });
+    }
   }
 
   if (phase === 'playing') {
@@ -2304,6 +2419,13 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+  for (const rb of rubble) {
+    if (rb.body.isSleeping()) continue;
+    const t = rb.body.translation();
+    const r = rb.body.rotation();
+    rb.mesh.position.set(t.x, t.y, t.z);
+    rb.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
   syncRopes();
 
