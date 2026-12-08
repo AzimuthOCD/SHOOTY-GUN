@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import './style.css';
 import './fitui';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
-import { getLevel, type Structure, type Platform, type Bridge } from './levels';
+import { getLevel, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
 import {
   BARREL_LEN,
   BLOCK_COLORS,
@@ -29,6 +29,17 @@ import {
   render,
   resize,
   setRock,
+  IPSC,
+  RACK_R,
+  PADDLE,
+  makeIpscMesh,
+  addIpscStand,
+  makeRackPlate,
+  addRackFrame,
+  makePaddle,
+  addTreeFrame,
+  chipPaint,
+  makeFarArrow,
   dentBlock,
   bruiseBlock,
   makeRope,
@@ -169,7 +180,7 @@ interface Ball {
   prevSpeed: number;
   lastKick: number;
   /** Blocks this ball has already dented: a ball rattling against one block is one hit. */
-  battered: Set<Block>;
+  battered: Set<object>;
 }
 
 interface PendingBlast {
@@ -238,12 +249,37 @@ interface Plate {
   age: number;
 }
 /** A spinning steel target: a fixed anchor, one or more turning parts, and the post. */
-let starRig: {
+interface StarRig {
   anchor: RAPIER.RigidBody;
   parts: { body: RAPIER.RigidBody; mesh: THREE.Object3D }[];
   post: THREE.Object3D;
   top: number;
-} | null = null;
+  axle: THREE.Vector3;
+}
+/** Every spinner in the level; `starRig` is the one being built. */
+let starRigs: StarRig[] = [];
+let starRig: StarRig | null = null;
+
+/** A piece of practical-shooting steel. Fixed until it's had enough hits, then it falls. */
+interface Steel {
+  body: RAPIER.RigidBody;
+  mesh: THREE.Mesh;
+  size: 'big' | 'plate' | 'paddle';
+  need: number;
+  hits: number;
+  down: boolean;
+  far: boolean;
+  /** The front face, in the steel's own frame, for paint chips. */
+  faceZ: number;
+  /** Rocks back on its stand after a hit that doesn't drop it. */
+  wobble: number;
+  /** Which way it goes when it drops. */
+  push: THREE.Vector3;
+  arrow: THREE.Object3D | null;
+  arrowY: number;
+}
+let steels: Steel[] = [];
+const steelByCollider = new Map<number, Steel>();
 let plates: Plate[] = [];
 const plateByCollider = new Map<number, Plate>();
 const STAR_GROUP = (0x0004 << 16) | 0xfffb; // star parts never collide with each other
@@ -373,15 +409,23 @@ function clearWorld() {
   }
   plates = [];
   plateByCollider.clear();
-  if (starRig) {
-    for (const part of starRig.parts) {
+  for (const rig of starRigs) {
+    for (const part of rig.parts) {
       world.removeRigidBody(part.body);
       disposeMesh(part.mesh);
     }
-    world.removeRigidBody(starRig.anchor);
-    disposeMesh(starRig.post);
-    starRig = null;
+    world.removeRigidBody(rig.anchor);
+    disposeMesh(rig.post);
   }
+  starRigs = [];
+  starRig = null;
+  for (const st of steels) {
+    world.removeRigidBody(st.body);
+    disposeMesh(st.mesh);
+    if (st.arrow) disposeMesh(st.arrow);
+  }
+  steels = [];
+  steelByCollider.clear();
   blocks = [];
   balls = [];
   blasts = [];
@@ -650,21 +694,27 @@ function buildLevel(index: number) {
     world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.5), rb);
     rockBodies.push(rb);
   }
-  fallY = Math.min(...tops.map((t) => t.y)) - 1.2;
+  fallY = tops.length ? Math.min(...tops.map((t) => t.y)) - 1.2 : -1;
   plats.forEach((p, i) => {
     buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
     for (const st of p.structures ?? []) buildStructure(tops[i], st);
+    for (const sd of p.steel ?? []) buildSteel(tops[i], sd, !!p.far);
   });
   for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
 
-  totalBlocks = blocks.length + plates.length;
-  // Frame the camera on everything in the level.
+  totalBlocks = blocks.length + plates.length + steels.length;
+  // Frame the camera on everything in the level, except the long-range rocks way downrange.
   const frame = new THREE.Box3();
-  for (const t of tops) frame.expandByPoint(new THREE.Vector3(t.x - t.w / 2, t.y - 0.6, t.z + t.d / 2)).expandByPoint(new THREE.Vector3(t.x + t.w / 2, t.y, t.z - t.d / 2));
-  if (starRig) frame.expandByPoint(new THREE.Vector3(0, starRig.top, ROCK_Z));
+  tops.forEach((t, i) => {
+    if (plats[i].far) return;
+    frame.expandByPoint(new THREE.Vector3(t.x - t.w / 2, t.y - 0.6, t.z + t.d / 2)).expandByPoint(new THREE.Vector3(t.x + t.w / 2, t.y, t.z - t.d / 2));
+  });
+  for (const rig of starRigs) frame.expandByPoint(new THREE.Vector3(rig.axle.x, rig.top, rig.axle.z));
   for (const b of blocks) frame.union(new THREE.Box3().setFromObject(b.mesh));
+  for (const st of steels) if (!st.far) frame.union(new THREE.Box3().setFromObject(st.mesh));
+  if (frame.isEmpty()) frame.set(new THREE.Vector3(-2.5, ROCK_TOP, ROCK_Z - 1), new THREE.Vector3(2.5, ROCK_TOP + 3, ROCK_Z + 1));
   setFraming(frame);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
@@ -672,6 +722,9 @@ function buildLevel(index: number) {
   // Each extra rock is more aiming, so a couple more shots for each.
   const perBlock = tops.length > 1 ? 0.4 : 0.3;
   ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 4)) + (tops.length - 1) * 2;
+  // Steel stages: every hit it takes, plus some misses.
+  const steelHits = steels.reduce((n, st) => n + st.need, 0) + plates.length;
+  if (steels.length) ammo = Math.max(ammo, Math.ceil(steelHits * 1.35) + 4);
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
@@ -682,6 +735,149 @@ function buildLevel(index: number) {
   winTimer = -1;
   gun.tint = null;
   updateHud();
+}
+
+// ---------------------------------------------------------------- practical-shooting steel
+
+const STEEL_GROUP_EVENTS = RAPIER.ActiveEvents.COLLISION_EVENTS;
+
+function addSteel(
+  mesh: THREE.Mesh,
+  pos: THREE.Vector3,
+  collider: RAPIER.ColliderDesc,
+  opts: { size: Steel['size']; need: number; far: boolean; faceZ: number; push: THREE.Vector3; arrowY?: number },
+) {
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z));
+  const c = world.createCollider(collider.setDensity(5).setFriction(0.6).setRestitution(0.1).setActiveEvents(STEEL_GROUP_EVENTS), body);
+  mesh.position.copy(pos);
+  const st: Steel = {
+    body,
+    mesh,
+    size: opts.size,
+    need: opts.need,
+    hits: 0,
+    down: false,
+    far: opts.far,
+    faceZ: opts.faceZ,
+    wobble: 0,
+    push: opts.push,
+    arrow: null,
+    arrowY: 0,
+  };
+  if (opts.far) {
+    st.arrow = makeFarArrow();
+    st.arrowY = pos.y + (opts.arrowY ?? 1.5);
+    st.arrow.position.set(pos.x, st.arrowY, pos.z);
+  }
+  steels.push(st);
+  steelByCollider.set(c.handle, st);
+  return st;
+}
+
+function buildSteel(o: Top, sd: SteelDef, far: boolean) {
+  const x = o.x + sd.x;
+  const z = o.z + (sd.z ?? 0);
+  if (sd.type === 'star') {
+    buildSpinner(sd.kind ?? 'texas', new THREE.Vector3(x, o.y, z));
+    return;
+  }
+  if (sd.type === 'ipsc') {
+    addIpscStand(x, o.y, z);
+    // The body's origin is the hinge at the top of the stand, so it tips over backward from there.
+    const pos = new THREE.Vector3(x, o.y + IPSC.stand, z);
+    const steel = addSteel(
+      makeIpscMesh(steels.length),
+      pos,
+      RAPIER.ColliderDesc.cuboid(IPSC.w / 2, (IPSC.h / 2) * 0.92, IPSC.t / 2 + 0.02).setTranslation(0, (IPSC.h / 2) * 0.92, 0),
+      { size: 'big', need: sd.hits ?? 2, far, faceZ: IPSC.t / 2 + 0.016, push: new THREE.Vector3(0, 0, -1), arrowY: IPSC.h + 1.2 },
+    );
+    return steel;
+  }
+  if (sd.type === 'rack') {
+    const gap = 0.56;
+    const plateY = o.y + 1.05;
+    addRackFrame(x, o.y, z, gap * 5 + RACK_R * 2, plateY - o.y);
+    for (let i = 0; i < 6; i++) {
+      const px = x + (i - 2.5) * gap;
+      addSteel(makeRackPlate(i), new THREE.Vector3(px, plateY, z), RAPIER.ColliderDesc.cylinder(0.03, RACK_R).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }), {
+        size: 'plate',
+        need: 1,
+        far,
+        faceZ: 0.026,
+        push: new THREE.Vector3(0, 0.2, -1),
+        arrowY: 0.9,
+      });
+    }
+    return;
+  }
+  // Dueling tree: six paddles on arms out to alternate sides, low to high.
+  const arms: { y: number; side: number; reach: number }[] = [];
+  const reach = 0.5;
+  for (let i = 0; i < 6; i++) arms.push({ y: 0.75 + i * 0.36, side: i % 2 === 0 ? -1 : 1, reach });
+  addTreeFrame(x, o.y, z, 0.75 + 5 * 0.36 + 0.3, arms);
+  arms.forEach((a, i) => {
+    const pos = new THREE.Vector3(x + a.side * (reach + PADDLE.w / 2 - 0.04), o.y + a.y - PADDLE.h / 2 + 0.05, z);
+    addSteel(makePaddle(i), pos, RAPIER.ColliderDesc.cuboid(PADDLE.w / 2, PADDLE.h / 2, PADDLE.t / 2 + 0.01), {
+      size: 'paddle',
+      need: 1,
+      far,
+      faceZ: PADDLE.t / 2,
+      // Off the end of its arm and away
+      push: new THREE.Vector3(a.side * 0.8, 0.5, -0.6),
+      arrowY: 0.9,
+    });
+  });
+}
+
+const steelInv = new THREE.Quaternion();
+/** A ball rang the steel: gong, a chip of paint knocked off, and down it goes once it's had enough. */
+function hitSteel(st: Steel, ball: Ball | null) {
+  if (st.down) return;
+  if (ball) {
+    if (ball.battered.has(st)) return;
+    ball.battered.add(st);
+  }
+  st.hits += ball && ball.r > BALL_R ? 2 : 1;
+  const p = v3(st.body);
+  const dist = p.distanceTo(GUN_PIVOT);
+  sfx.gong(st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1));
+  if (ball) {
+    // Chip the paint where the ball struck.
+    const bp = v3(ball.body);
+    const r = st.body.rotation();
+    steelInv.set(r.x, r.y, r.z, r.w).invert();
+    const local = bp.clone().sub(p).applyQuaternion(steelInv);
+    chipPaint(st.mesh, local, st.size === 'big' ? 0.09 : 0.06, st.faceZ);
+    burst(bp, '#fff4c2', 8, 6, 0.08, 10);
+    // Steel stops the ball dead and drops it.
+    const v = ball.body.linvel();
+    ball.body.setLinvel({ x: v.x * 0.15, y: Math.min(v.y, 0) * 0.2, z: Math.abs(v.z) * 0.12 }, true);
+  }
+  if (st.hits >= st.need) knockDown(st);
+  else st.wobble = 1;
+}
+
+function knockDown(st: Steel) {
+  if (st.down) return;
+  st.down = true;
+  st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  const m = st.body.mass();
+  const top = v3(st.body).add(new THREE.Vector3(0, st.size === 'big' ? IPSC.h * 0.8 : 0, 0));
+  const k = st.size === 'big' ? 2.2 : 3.2;
+  st.body.applyImpulseAtPoint({ x: st.push.x * k * m, y: st.push.y * k * m, z: st.push.z * k * m }, { x: top.x, y: top.y, z: top.z }, true);
+  if (st.size !== 'big') st.body.setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }, true);
+  if (st.arrow) {
+    disposeMesh(st.arrow);
+    st.arrow = null;
+  }
+  cleared++;
+  saveData.coins += st.far ? 3 : 1;
+  if (st.far) toast('LONG SHOT!');
+  updateHud();
+}
+
+function steelLeft() {
+  return steels.filter((st) => !st.down).length;
 }
 
 function zQuat(angle: number) {
@@ -748,11 +944,12 @@ function armWithPlate(part: { body: RAPIER.RigidBody; mesh: THREE.Object3D; pos:
 }
 
 /** Texas star, Polish star or propeller: steel plates clamped to arms that turn on an axle. */
-function buildSpinner(kind: 'texas' | 'polish' | 'propeller') {
-  const axleY = ROCK_TOP + (kind === 'propeller' ? 3.95 : 3.6);
-  const axle = new THREE.Vector3(0, axleY, ROCK_Z);
+function buildSpinner(kind: 'texas' | 'polish' | 'propeller', base = new THREE.Vector3(0, ROCK_TOP, ROCK_Z)) {
+  const axleY = base.y + (kind === 'propeller' ? 3.95 : 3.6);
+  const axle = new THREE.Vector3(base.x, axleY, base.z);
   const anchor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(axle.x, axle.y, axle.z));
-  starRig = { anchor, parts: [], post: makeStarPost(axle), top: axleY };
+  starRig = { anchor, parts: [], post: makeStarPost(axle, base.y), top: axleY, axle };
+  starRigs.push(starRig);
   const main = spinPart(axle, anchor, { x: 0, y: 0 });
 
   if (kind === 'texas') {
@@ -804,7 +1001,7 @@ function dropPlate(p: Plate, push?: THREE.Vector3) {
   p.body.setAngvel({ x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 3, z: 0 }, true);
   cleared++;
   saveData.coins += 1;
-  sfx.hit(3, 'metal');
+  sfx.gong('plate', THREE.MathUtils.clamp((v3(p.body).distanceTo(GUN_PIVOT) - 15) / 30, 0, 1));
   burst(v3(p.body), '#ffd23f', 10, 5, 0.14);
   updateHud();
 }
@@ -856,6 +1053,7 @@ function explode(bl: PendingBlast) {
     if (pl.attached && v3(pl.body).distanceTo(pos) < radius) dropPlate(pl);
   }
   blastBridges(pos, radius, power);
+  for (const st of steels) if (!st.down && v3(st.body).distanceTo(pos) < radius) knockDown(st);
   for (const b of [...blocks]) {
     if (b.dead) continue;
     const p = v3(b.body);
@@ -948,6 +1146,8 @@ function handleCollisions() {
       const otherBall = ballByCollider.get(other);
       const plate = plateByCollider.get(self);
       if (plate && otherBall) dropPlate(plate);
+      const steel = steelByCollider.get(self);
+      if (steel && otherBall && !otherBall.dead && !otherBall.bomb) hitSteel(steel, otherBall);
       const block = blockByCollider.get(self);
       const otherBlock = blockByCollider.get(other);
       const impact = Math.max(
@@ -1096,7 +1296,7 @@ function updateBalls(dt: number) {
     const speed = Math.hypot(v.x, v.y, v.z);
     ball.slowFor = speed < 0.6 ? ball.slowFor + dt : 0;
     const onGround = p.y < ball.r + 0.08;
-    if (ball.age > 5 || ball.slowFor > 0.6 || onGround || Math.abs(p.x) > 40 || p.z < ROCK_Z - 30) {
+    if (ball.age > 5 || ball.slowFor > 0.6 || onGround || Math.abs(p.x) > 40 || p.z < ROCK_Z - 70) {
       ball.dead = true;
     }
   }
@@ -1118,7 +1318,7 @@ function setAimFromPointer(e: PointerEvent) {
     pick(
       e.clientX,
       e.clientY,
-      [...blocks.map((b) => b.mesh), ...plates.filter((p) => p.attached).map((p) => p.mesh)],
+      [...blocks.map((b) => b.mesh), ...plates.filter((p) => p.attached).map((p) => p.mesh), ...steels.filter((st) => !st.down).map((st) => st.mesh)],
     ),
   );
   const s = solveAim(aim.target);
@@ -1312,7 +1512,12 @@ function startLevel() {
   show(pauseScreen, false);
   show(winScreen, false);
   show(loseScreen, false);
-  const sp = getLevel(levelIndex).star;
+  const def = getLevel(levelIndex);
+  const sp = def.star;
+  if (def.stage) {
+    toast(`STAGE: ${def.stage}`);
+    return;
+  }
   toast(sp === 'polish' ? 'POLISH STAR!' : sp === 'propeller' ? 'PROPELLER!' : sp ? 'TEXAS STAR! TOP PLATE FIRST' : `LEVEL ${levelIndex + 1}`);
 }
 
@@ -1668,7 +1873,7 @@ function step(dt: number) {
     }
     lastRapid = rapidNow;
 
-    if (blocks.length === 0 && platesLeft() === 0 && winTimer < 0) {
+    if (blocks.length === 0 && platesLeft() === 0 && steelLeft() === 0 && winTimer < 0) {
       winTimer = 1.2;
       sfx.win();
       confetti();
@@ -1685,10 +1890,12 @@ function step(dt: number) {
         const v = b.body.linvel();
         return Math.hypot(v.x, v.y, v.z) > 0.25;
       });
-      const spinning = !!starRig && starRig.parts.some((pt) => {
-        const av = pt.body.angvel();
-        return Math.hypot(av.x, av.y, av.z) > 0.3;
-      });
+      const spinning = starRigs.some((rig) =>
+        rig.parts.some((pt) => {
+          const av = pt.body.angvel();
+          return Math.hypot(av.x, av.y, av.z) > 0.3;
+        }),
+      );
       loseSettled = moving || spinning ? 0 : loseSettled + dt;
       if (loseSettled > 1.2 || loseWait > 6) lose();
     }
@@ -1722,7 +1929,22 @@ function step(dt: number) {
       p.body.setEnabled(false);
     }
   }
-  for (const part of starRig?.parts ?? []) {
+  for (const st of steels) {
+    const t = st.body.translation();
+    const r = st.body.rotation();
+    st.mesh.position.set(t.x, t.y, t.z);
+    st.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+    if (st.wobble > 0) {
+      // Rock back on the stand and settle, like steel that took a hit but stayed up.
+      st.wobble = Math.max(0, st.wobble - dt * 1.6);
+      st.mesh.rotateX(-Math.sin((1 - st.wobble) * Math.PI * 5) * st.wobble * 0.22);
+    }
+    if (st.arrow) {
+      st.arrow.position.y = st.arrowY + Math.sin(time * 4) * 0.35;
+      st.arrow.rotation.y = time * 1.5;
+    }
+  }
+  for (const part of starRigs.flatMap((rig) => rig.parts)) {
     const t = part.body.translation();
     const r = part.body.rotation();
     part.mesh.position.set(t.x, t.y, t.z);
@@ -1823,7 +2045,13 @@ void boot();
           const t = p.body.translation();
           return { x: t.x, y: t.y, z: t.z };
         }),
-      starSpin: starRig ? starRig.parts[0].body.angvel().z : 0,
+      starSpin: starRigs.length ? starRigs[0].parts[0].body.angvel().z : 0,
+      steel: steels
+        .filter((st) => !st.down)
+        .map((st) => {
+          const t = st.body.translation();
+          return { x: t.x, y: t.y, z: t.z, size: st.size, far: st.far, hits: st.hits };
+        }),
     };
   },
   wake: wakeAll,

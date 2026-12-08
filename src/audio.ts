@@ -258,6 +258,26 @@ export const sfx = {
     }
   },
   /** A piece knocked off for good: a springy bubble pop. */
+  /** A cannonball on steel: a loud whack, then the plate rings like a gong.
+   *  Bigger steel rings lower and longer. `far` (0 to 1) arrives late and softer. */
+  gong(size: 'big' | 'plate' | 'paddle' = 'big', far = 0) {
+    const base = size === 'big' ? 360 : size === 'plate' ? 640 : 860;
+    const ring = size === 'big' ? 2.6 : size === 'plate' ? 1.7 : 1.3;
+    const f = vary(base, 0.04);
+    const v = 1 - far * 0.45;
+    const delay = far * 0.16;
+    const wet = 0.35 + far * 0.45;
+    // The smack of the ball landing
+    hiss(0.05, 'highpass', 2600, 1600, 0.8, 0.6 * v, delay);
+    heavy(() => tone(f * 0.5, f * 0.45, 0.12, 'triangle', 0.35 * v, delay));
+    // Inharmonic partials of a struck plate, the low ones ringing longest.
+    // Two close fundamentals beat against each other the way real steel wobbles.
+    tone(f, f * 0.995, ring, 'sine', 0.34 * v, delay, wet);
+    tone(f * 1.012, f * 1.005, ring * 0.9, 'sine', 0.2 * v, delay, wet);
+    tone(f * 2.32, f * 2.3, ring * 0.6, 'sine', 0.16 * v, delay, wet);
+    tone(f * 4.25, f * 4.2, ring * 0.35, 'sine', 0.1 * v, delay, wet);
+    tone(f * 6.8, f * 6.7, ring * 0.18, 'sine', 0.06 * v, delay);
+  },
   pop() {
     const f = vary(520, 0.15);
     tone(f, f * 2.4, 0.11, 'sine', 0.24, 0, 0.3);

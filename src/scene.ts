@@ -1285,14 +1285,14 @@ export function addBar(g: THREE.Object3D, half: number, thick = 0.32) {
 }
 
 /** Steel post the star turns on. Visual only: the spinning arms pass through it. */
-export function makeStarPost(axle: THREE.Vector3) {
+export function makeStarPost(axle: THREE.Vector3, baseY = ROCK_TOP) {
   const g = new THREE.Group();
   const steel = toon({ color: '#5b6476' });
-  const h = axle.y - ROCK_TOP;
+  const h = axle.y - baseY;
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, h, 12), steel);
-  post.position.set(axle.x, ROCK_TOP + h / 2, axle.z - 0.25);
+  post.position.set(axle.x, baseY + h / 2, axle.z - 0.25);
   const foot = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.9), steel);
-  foot.position.set(axle.x, ROCK_TOP + 0.08, axle.z - 0.25);
+  foot.position.set(axle.x, baseY + 0.08, axle.z - 0.25);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.35, 12), steel);
   cap.rotation.x = Math.PI / 2;
   cap.position.set(axle.x, axle.y, axle.z - 0.12);
@@ -1399,4 +1399,160 @@ export function bruiseBlock(mesh: THREE.Mesh, amount: number) {
     const mm = m as THREE.MeshToonMaterial;
     if (mm.color) mm.color.multiplyScalar(Math.max(0.6, 1 - amount));
   }
+}
+
+// ---------------------------------------------------------------- practical-shooting steel
+
+/** Sizes of the steel, in world units. */
+export const IPSC = { w: 0.9, h: 1.35, t: 0.07, stand: 0.35 };
+export const RACK_R = 0.24;
+export const PADDLE = { w: 0.36, h: 0.5, t: 0.05 };
+
+const steelPaint = ['#f4f1ea', '#d62839', '#1f9d55', '#ff8a1f'].map((c) => sharedToon({ color: c }));
+const steelEdge = sharedToon({ color: '#3d4452' });
+const frameMat = sharedToon({ color: '#5b6476' });
+const woodMat = sharedToon({ color: '#9a6236' });
+const chipMat = sharedToon({ color: '#8d96a6' });
+const chipGeo = new THREE.CircleGeometry(1, 10);
+
+/** Steel outline: the IPSC silhouette (shoulders clipped, a head on top). Origin at the bottom middle. */
+function ipscShape() {
+  const { w, h } = IPSC;
+  const hw = w / 2;
+  const body = h * 0.74;
+  const head = 0.42 / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-hw, 0);
+  s.lineTo(hw, 0);
+  s.lineTo(hw, body * 0.78);
+  s.lineTo(hw * 0.62, body);
+  s.lineTo(head, body);
+  s.lineTo(head, h);
+  s.lineTo(-head, h);
+  s.lineTo(-head, body);
+  s.lineTo(-hw * 0.62, body);
+  s.lineTo(-hw, body * 0.78);
+  s.closePath();
+  return s;
+}
+const ipscGeo = (() => {
+  const g = new THREE.ExtrudeGeometry(ipscShape(), { depth: IPSC.t, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 1 });
+  g.translate(0, 0, -IPSC.t / 2);
+  return g;
+})();
+
+/** An IPSC steel silhouette, painted. Moves with its body; origin at its bottom middle. */
+export function makeIpscMesh(index: number) {
+  const m = new THREE.Mesh(ipscGeo, [steelPaint[index % steelPaint.length], steelEdge]);
+  m.castShadow = true;
+  scene.add(m);
+  return m;
+}
+
+/** The wooden stand an IPSC steel sits on: two legs and a base. Stays when the steel falls. */
+export function addIpscStand(x: number, y: number, z: number) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.5), woodMat);
+  base.position.set(0, 0.04, 0);
+  g.add(base);
+  for (const sx of [-0.3, 0.3]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, IPSC.stand, 0.08), woodMat);
+    leg.position.set(sx, IPSC.stand / 2, -0.06);
+    g.add(leg);
+  }
+  const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.06, 0.1), frameMat);
+  hinge.position.set(0, IPSC.stand, -0.06);
+  g.add(hinge);
+  g.traverse((o) => (o.castShadow = true));
+  g.position.set(x, y, z);
+  rock.add(g);
+}
+
+/** A round plate for a plate rack. */
+export function makeRackPlate(index: number) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(RACK_R, RACK_R, 0.05, 24), [steelEdge, steelPaint[index % 2 === 0 ? 0 : 3], steelEdge]);
+  m.geometry.rotateX(Math.PI / 2);
+  m.castShadow = true;
+  scene.add(m);
+  return m;
+}
+
+/** The frame of a six-plate rack: two legs and the bar the plates sit along. */
+export function addRackFrame(x: number, y: number, z: number, width: number, plateY: number) {
+  const g = new THREE.Group();
+  const barY = plateY - RACK_R - 0.06;
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(width + 0.3, 0.1, 0.1), frameMat);
+  bar.position.set(0, barY, -0.08);
+  g.add(bar);
+  // Little ledges each plate stands on
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, barY, 0.1), frameMat);
+    leg.position.set((sx * (width + 0.2)) / 2, barY / 2, -0.08);
+    g.add(leg);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.6), frameMat);
+    foot.position.set((sx * (width + 0.2)) / 2, 0.03, -0.08);
+    g.add(foot);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  g.position.set(x, y, z);
+  rock.add(g);
+}
+
+/** A dueling tree paddle. Origin at its middle. */
+export function makePaddle(index: number) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(PADDLE.w, PADDLE.h, PADDLE.t, 2, 0.04), steelPaint[index % 2 === 0 ? 1 : 2]);
+  m.castShadow = true;
+  scene.add(m);
+  return m;
+}
+
+/** A dueling tree: a post with arms out to alternate sides. The paddles hang off the arm ends. */
+export function addTreeFrame(x: number, y: number, z: number, height: number, arms: { y: number; side: number; reach: number }[]) {
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, height, 10), frameMat);
+  post.position.set(0, height / 2, -0.12);
+  g.add(post);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.9), frameMat);
+  foot.position.set(0, 0.04, -0.12);
+  g.add(foot);
+  for (const a of arms) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(a.reach, 0.06, 0.06), frameMat);
+    arm.position.set((a.side * a.reach) / 2, a.y, -0.12);
+    g.add(arm);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  g.position.set(x, y, z);
+  rock.add(g);
+}
+
+/** A grey spot where the ball knocked the paint off. `local` is in the steel's frame, on its face. */
+export function chipPaint(mesh: THREE.Object3D, local: THREE.Vector3, r: number, faceZ: number) {
+  const c = new THREE.Mesh(chipGeo, chipMat);
+  c.scale.setScalar(r);
+  c.position.set(local.x, local.y, faceZ + 0.004);
+  c.rotation.z = Math.random() * Math.PI;
+  mesh.add(c);
+}
+
+// A bright arrow that bobs over a long-range target so you can find it.
+const arrowMat = new THREE.MeshBasicMaterial({ color: '#ffe14d', fog: false });
+const arrowEdgeMat = new THREE.MeshBasicMaterial({ color: '#3b1f4f', fog: false, side: THREE.BackSide });
+export function makeFarArrow() {
+  const g = new THREE.Group();
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.0, 4), arrowMat);
+  head.rotation.x = Math.PI;
+  head.position.y = 0.5;
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.2, 0.42), arrowMat);
+  shaft.position.y = 1.6;
+  g.add(head, shaft);
+  // A dark outline so it reads against the sky and the cliffs
+  for (const part of [head, shaft]) {
+    const edge = new THREE.Mesh(part.geometry, arrowEdgeMat);
+    edge.position.copy(part.position);
+    edge.rotation.copy(part.rotation);
+    edge.scale.setScalar(1.18);
+    g.add(edge);
+  }
+  scene.add(g);
+  return g;
 }

@@ -20,6 +20,18 @@ export type Structure =
 /** A floating rock of its own. x is its centre left to right, z how far it sits
  *  behind the front rock, y how much higher its top is. w and d size the rock
  *  (they default to fit the rows). Everything else works like a one-rock level. */
+/** Practical-shooting steel, standing on a platform. x (and z, forward and back) are
+ *  offsets from the platform's middle.
+ *   ipsc: a steel silhouette on a stand; takes `hits` (2) to knock over.
+ *   rack: six round plates in a row; each falls with one hit.
+ *   tree: a dueling tree; each paddle pops off with one hit.
+ *   star: a Texas star (or Polish star or propeller) on its own post. */
+export type SteelDef =
+  | { type: 'ipsc'; x: number; z?: number; hits?: number }
+  | { type: 'rack'; x: number; z?: number }
+  | { type: 'tree'; x: number; z?: number }
+  | { type: 'star'; x: number; z?: number; kind?: 'texas' | 'polish' | 'propeller' };
+
 export interface Platform {
   x: number;
   z?: number;
@@ -29,6 +41,9 @@ export interface Platform {
   depth?: number;
   rows?: string[];
   structures?: Structure[];
+  steel?: SteelDef[];
+  /** A long-range rock: left out of the camera framing, with an arrow over its steel. */
+  far?: boolean;
 }
 
 /** Joins two platforms (by index). Level ones get a wooden bridge you can knock
@@ -43,6 +58,8 @@ export interface LevelDef {
   ammo: number;
   depth: number;
   rows: string[];
+  /** A practical-shooting stage: its name shows when it starts. */
+  stage?: string;
   /** Several rocks: when set, rows/structures above are ignored. */
   platforms?: Platform[];
   bridges?: Bridge[];
@@ -54,6 +71,72 @@ export interface LevelDef {
    *  Hit a plate and it unclips; the weight left decides how it all spins. */
   star?: true | 'texas' | 'polish' | 'propeller';
 }
+
+// Faux USPSA / 3-gun stages: steel on rocks, Christmas in the desert.
+const STAGES: LevelDef[] = [
+  {
+    stage: 'JINGLE STEEL',
+    ammo: 18,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 0, z: 2, y: 0.6, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: 4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 9, z: 26, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'DUELING REINDEER',
+    ammo: 24,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: 0, z: 6, y: 1.2, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: -10, z: 30, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'TRIPLE STAR RODEO',
+    ammo: 22,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -3.7, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: 3.7, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: 0, z: 9, y: 4.2, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'THREE-GUN CHRISTMAS',
+    ammo: 34,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -4.4, w: 3.3, rows: ['.C.', 'CTC', 'CCC'] },
+      { x: 0, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: 4.4, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
+      { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: 3, z: 7, y: 2.4, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'polish' }] },
+      { x: 8.5, z: 32, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
+    stage: 'LONG RANGE SANTA',
+    ammo: 20,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
+      { x: 2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
+      { x: -7, z: 18, y: 1.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 6, z: 28, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -1, z: 40, y: 5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+];
 
 export const LEVELS: LevelDef[] = [
   { ammo: 10, depth: 1, rows: ['C.C.C', 'C.C.C', 'C.C.C'] },
@@ -99,12 +182,14 @@ export const LEVELS: LevelDef[] = [
     bridges: [{ a: 0, b: 1 }],
   },
   { ammo: 9, depth: 1, rows: [], star: true },
+  STAGES[0],
   { ammo: 10, depth: 2, rows: [], width: 5, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
   { ammo: 14, depth: 2, rows: ['.S.', 'SCS', 'SCS', 'SGS', 'SCS', 'SSS'] },
   { ammo: 16, depth: 2, rows: ['..C..', '..G..', '.CTC.', '.CGC.', '.CCC.', 'CCCCC', 'CCCCC'] },
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
   { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
   { ammo: 12, depth: 1, rows: [], star: 'polish' },
+  STAGES[1],
   // Across the canyon: a house and an office joined by a bridge
   {
     ammo: 14,
@@ -146,6 +231,7 @@ export const LEVELS: LevelDef[] = [
   { ammo: 20, depth: 2, rows: ['..T..', '.CCC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
   { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
   { ammo: 10, depth: 1, rows: [], star: 'propeller' },
+  STAGES[2],
   // Three rocks in a row, two bridges, a tall tower in the middle
   {
     ammo: 20,
@@ -177,6 +263,7 @@ export const LEVELS: LevelDef[] = [
       { a: 1, b: 2 },
     ],
   },
+  STAGES[4],
   // Downtown
   {
     ammo: 16,
@@ -189,6 +276,7 @@ export const LEVELS: LevelDef[] = [
       { type: 'office', x: 3.2, w: 2.4, d: 2, floors: 4 },
     ],
   },
+  STAGES[3],
 ];
 
 
@@ -206,6 +294,8 @@ function mulberry32(seed: number) {
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
   // Every fourth endless level is a Texas star, with a little less ammo each lap.
+  // Every eighth endless level is a steel stage.
+  if (index % 8 === 6) return STAGES[(Math.floor(index / 8) + 1) % STAGES.length];
   if (index % 4 === 2) {
     const kind = (['texas', 'polish', 'propeller'] as const)[Math.floor(index / 4) % 3];
     const plates = kind === 'texas' ? 5 : kind === 'polish' ? 8 : 6;
