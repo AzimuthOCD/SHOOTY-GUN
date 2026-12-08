@@ -90,7 +90,7 @@ export function resize() {
   // Very wide screens (phones on their side) get a little extra height for the HUD.
   const minV = aspect > 1.9 ? MIN_V_FOV + 1 : MIN_V_FOV;
   baseFov = Math.min(MAX_V_FOV, Math.max(minV, vForWidth));
-  camera.fov = baseFov + frameNow;
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2) / scope.zoomNow));
   camera.updateProjectionMatrix();
   updateFraming();
 }
@@ -165,20 +165,68 @@ export function setFraming(box: THREE.Box3) {
 }
 const camLook = new THREE.Vector3();
 
+// ---- Rifle scope: a narrow view from the camera, 1x to 10x, aimed by dragging.
+export const SCOPE_MIN = 1;
+export const SCOPE_MAX = 10;
+const scope = { on: false, blend: 0, zoom: 4, zoomNow: 1, yaw: 0, pitch: 0 };
+const scopeLook = new THREE.Vector3();
+const plainLook = new THREE.Vector3();
+function scopeDir(out: THREE.Vector3) {
+  return out.set(-Math.sin(scope.yaw) * Math.cos(scope.pitch), Math.sin(scope.pitch), -Math.cos(scope.yaw) * Math.cos(scope.pitch));
+}
+/** Opens the scope pointed at a world point (or straight ahead). */
+export function scopeOpen(target?: THREE.Vector3) {
+  camAt(liftNow, dollyNow, frameNow, camPos, camLook);
+  const d = (target ?? camLook).clone().sub(camPos);
+  scope.yaw = Math.atan2(-d.x, -d.z);
+  scope.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  scope.on = true;
+}
+export function scopeClose() {
+  scope.on = false;
+}
+export function scopeIsOn() {
+  return scope.on;
+}
+export function scopeZoom(z?: number) {
+  if (z !== undefined) scope.zoom = THREE.MathUtils.clamp(z, SCOPE_MIN, SCOPE_MAX);
+  return scope.zoom;
+}
+/** Drag the view: the scene follows the finger, so slower when zoomed in. */
+export function scopePan(dx: number, dy: number) {
+  const k = THREE.MathUtils.degToRad(camera.fov) / viewSize().h;
+  scope.yaw = THREE.MathUtils.clamp(scope.yaw + dx * k, -1, 1);
+  scope.pitch = THREE.MathUtils.clamp(scope.pitch + dy * k, -0.5, 0.7);
+}
+
 export function updateCamera(dt: number) {
   shake = Math.max(0, shake - dt * 2.5);
   const was = frameNow;
+  const wasZoom = scope.zoomNow;
   frameNow += (frameTarget - frameNow) * Math.min(1, dt * 4);
-  if (Math.abs(frameNow - was) > 0.001) {
-    camera.fov = baseFov + frameNow;
+  scope.blend = dt ? THREE.MathUtils.clamp(scope.blend + (scope.on ? dt : -dt) * 5, 0, 1) : scope.on ? 1 : 0;
+  const zoomWant = 1 + (scope.zoom - 1) * scope.blend;
+  scope.zoomNow += (zoomWant - scope.zoomNow) * (dt ? Math.min(1, dt * 12) : 1);
+  if (Math.abs(frameNow - was) > 0.001 || Math.abs(scope.zoomNow - wasZoom) > 0.0001) {
+    // Zoom by narrowing the view angle, the way a real scope does.
+    const full = THREE.MathUtils.degToRad(baseFov + frameNow);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(full / 2) / scope.zoomNow));
     camera.updateProjectionMatrix();
   }
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
+  if (scope.blend > 0) {
+    // Swing from the normal view to the scope's line of sight.
+    const t = scope.blend * scope.blend * (3 - 2 * scope.blend);
+    plainLook.copy(camLook).sub(camPos).normalize();
+    scopeDir(scopeLook);
+    camLook.copy(camPos).addScaledVector(plainLook.lerp(scopeLook, t).normalize(), 20);
+  }
   camera.position.copy(camPos);
-  camera.position.x += (Math.random() - 0.5) * shake;
-  camera.position.y += (Math.random() - 0.5) * shake;
+  const sh = shake / Math.max(1, scope.zoomNow * 0.5);
+  camera.position.x += (Math.random() - 0.5) * sh;
+  camera.position.y += (Math.random() - 0.5) * sh;
   camera.lookAt(camLook);
 }
 

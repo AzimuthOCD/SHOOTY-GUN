@@ -58,6 +58,13 @@ import {
   addBar,
   updateCamera,
   setFraming,
+  scopeOpen,
+  scopeClose,
+  scopeZoom,
+  scopePan,
+  viewSize,
+  SCOPE_MIN,
+  SCOPE_MAX,
   updateEffects,
 } from './scene';
 import { type BoosterId, load, save } from './storage';
@@ -1327,8 +1334,174 @@ function setAimFromPointer(e: PointerEvent) {
   gun.look.set((e.clientX / canvas.clientWidth) * 2 - 1, -((e.clientY / canvas.clientHeight) * 2 - 1));
 }
 
+// ---- Rifle scope for the long range steel.
+const scopeEl = document.getElementById('scope') as HTMLElement;
+const scopeBtn = document.getElementById('scope-btn') as HTMLButtonElement;
+const scopeLabel = document.getElementById('scope-label') as HTMLElement;
+const zoomTrack = document.getElementById('zoom-track') as HTMLElement;
+const zoomFill = document.getElementById('zoom-fill') as HTMLElement;
+const zoomThumb = document.getElementById('zoom-thumb') as HTMLElement;
+const zoomRead = document.getElementById('zoom-read') as HTMLElement;
+const scopeFire = document.getElementById('scope-fire') as HTMLButtonElement;
+let scopeMode = false;
+let scopeShown = false;
+let scopeNext = 0;
+const scopePtrs = new Map<number, { x: number; y: number }>();
+let pinchDist = 0;
+let pinchZoom = 4;
+
+function farUp() {
+  return steels.filter((st) => st.far && !st.down);
+}
+function steelAimPoint(st: Steel) {
+  const t = st.body.translation();
+  return new THREE.Vector3(t.x, t.y + (st.size === 'big' ? IPSC.h * 0.5 : 0), t.z);
+}
+function syncZoomUi() {
+  const z = scopeZoom();
+  const f = (z - SCOPE_MIN) / (SCOPE_MAX - SCOPE_MIN);
+  zoomFill.style.height = `${f * 100}%`;
+  zoomThumb.style.bottom = `${f * 100}%`;
+  zoomRead.textContent = `${z.toFixed(1)}x`;
+  zoomTrack.setAttribute('aria-valuenow', z.toFixed(1));
+  zoomTrack.setAttribute('aria-valuetext', `${z.toFixed(1)} power`);
+}
+/** Swing the gun to wherever the crosshair sits. */
+function scopeAim() {
+  const v = viewSize();
+  aim.target.copy(
+    pick(v.left + v.w / 2, v.top + v.h / 2, [
+      ...blocks.map((b) => b.mesh),
+      ...plates.filter((p) => p.attached).map((p) => p.mesh),
+      ...steels.filter((st) => !st.down).map((st) => st.mesh),
+    ]),
+  );
+  const s = solveAim(aim.target);
+  gun.targetYaw = s.yaw;
+  gun.targetPitch = s.pitch;
+  gun.look.set(0, 0);
+}
+function openScope() {
+  if (phase !== 'playing') return;
+  // Each time you open it, it finds the next long range target still standing.
+  const far = farUp().sort((a, b) => a.body.translation().z - b.body.translation().z).reverse();
+  const st = far.length ? far[scopeNext++ % far.length] : null;
+  scopeOpen(st ? steelAimPoint(st) : undefined);
+  scopeMode = true;
+  aim.active = false;
+  scopeEl.classList.remove('hidden');
+  scopeEl.setAttribute('aria-hidden', 'false');
+  scopeBtn.classList.add('on');
+  scopeBtn.classList.remove('pulse');
+  scopeBtn.setAttribute('aria-label', 'Close scope');
+  scopeLabel.textContent = 'EXIT';
+  syncZoomUi();
+  scopeAim();
+}
+function closeScope() {
+  if (!scopeMode) return;
+  scopeMode = false;
+  scopeClose();
+  scopePtrs.clear();
+  scopeEl.classList.add('hidden');
+  scopeEl.setAttribute('aria-hidden', 'true');
+  scopeBtn.classList.remove('on');
+  scopeBtn.setAttribute('aria-label', 'Open scope');
+  scopeLabel.textContent = 'SCOPE';
+}
+function setZoom(z: number) {
+  scopeZoom(z);
+  syncZoomUi();
+}
+/** Show the scope button only while long range targets are up. */
+function updateScopeUi() {
+  if (scopeMode && phase !== 'playing') closeScope();
+  const want = phase === 'playing' && (scopeMode || steels.some((st) => st.far && !st.down));
+  if (want !== scopeShown) {
+    scopeShown = want;
+    scopeBtn.classList.toggle('hidden', !want);
+    if (want && !scopeMode) scopeBtn.classList.add('pulse');
+  }
+}
+scopeBtn.addEventListener('click', () => {
+  unlockAudio();
+  sfx.click();
+  if (scopeMode) closeScope();
+  else openScope();
+});
+scopeFire.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  unlockAudio();
+  if (!scopeMode || phase !== 'playing') return;
+  scopeFire.classList.add('down');
+  scopeAim();
+  gun.yaw = gun.targetYaw;
+  gun.pitch = gun.targetPitch;
+  fire();
+});
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+  scopeFire.addEventListener(ev, () => scopeFire.classList.remove('down'));
+}
+function zoomFromTrack(e: PointerEvent) {
+  const r = zoomTrack.getBoundingClientRect();
+  const f = THREE.MathUtils.clamp((r.bottom - e.clientY) / r.height, 0, 1);
+  setZoom(SCOPE_MIN + f * (SCOPE_MAX - SCOPE_MIN));
+}
+zoomTrack.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  zoomTrack.setPointerCapture(e.pointerId);
+  zoomFromTrack(e);
+});
+zoomTrack.addEventListener('pointermove', (e) => {
+  if (zoomTrack.hasPointerCapture(e.pointerId)) zoomFromTrack(e);
+});
+zoomTrack.addEventListener('keydown', (e) => {
+  const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 0.5 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -0.5 : 0;
+  if (!step) return;
+  e.preventDefault();
+  setZoom(scopeZoom() + step);
+});
+document.getElementById('zoom-in')!.addEventListener('click', () => setZoom(Math.floor(scopeZoom() + 1)));
+document.getElementById('zoom-out')!.addEventListener('click', () => setZoom(Math.ceil(scopeZoom() - 1)));
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (!scopeMode) return;
+    e.preventDefault();
+    setZoom(scopeZoom() * Math.exp(-e.deltaY * 0.002));
+  },
+  { passive: false },
+);
+function scopeDown(e: PointerEvent) {
+  scopePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (scopePtrs.size === 2) {
+    const [a, b] = [...scopePtrs.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    pinchZoom = scopeZoom();
+  }
+}
+function scopeMove(e: PointerEvent) {
+  const prev = scopePtrs.get(e.pointerId);
+  if (!prev) return;
+  if (scopePtrs.size >= 2) {
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+    const [a, b] = [...scopePtrs.values()];
+    setZoom(pinchZoom * (Math.hypot(a.x - b.x, a.y - b.y) / pinchDist));
+  } else {
+    scopePan(e.clientX - prev.x, e.clientY - prev.y);
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+  }
+  scopeAim();
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   unlockAudio();
+  if (scopeMode) {
+    scopeDown(e);
+    return;
+  }
   if (phase !== 'playing' || aim.active) return;
   aim.active = true;
   aim.pointerId = e.pointerId;
@@ -1341,6 +1514,10 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (scopeMode) {
+    scopeMove(e);
+    return;
+  }
   if (!aim.active || e.pointerId !== aim.pointerId) return;
   setAimFromPointer(e);
 });
@@ -1355,8 +1532,14 @@ function endAim(e: PointerEvent, shoot: boolean) {
     fire();
   }
 }
-canvas.addEventListener('pointerup', (e) => endAim(e, true));
-canvas.addEventListener('pointercancel', (e) => endAim(e, false));
+canvas.addEventListener('pointerup', (e) => {
+  scopePtrs.delete(e.pointerId);
+  endAim(e, true);
+});
+canvas.addEventListener('pointercancel', (e) => {
+  scopePtrs.delete(e.pointerId);
+  endAim(e, false);
+});
 
 // Stop iOS from scrolling, zooming or showing the magnifier.
 document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
@@ -1940,6 +2123,7 @@ function step(dt: number) {
       st.mesh.rotateX(-Math.sin((1 - st.wobble) * Math.PI * 5) * st.wobble * 0.22);
     }
     if (st.arrow) {
+      st.arrow.visible = !scopeMode;
       st.arrow.position.y = st.arrowY + Math.sin(time * 4) * 0.35;
       st.arrow.rotation.y = time * 1.5;
     }
@@ -1974,6 +2158,7 @@ function step(dt: number) {
   syncRopes();
 
   updateEffects(dt, time);
+  updateScopeUi();
   updateCamera(dt);
 }
 
@@ -2056,4 +2241,16 @@ void boot();
   },
   wake: wakeAll,
   camera,
+  scope(on = true, zoom?: number) {
+    if (zoom !== undefined) setZoom(zoom);
+    if (on) openScope();
+    else closeScope();
+  },
+  scopeFire() {
+    scopeAim();
+    gun.yaw = gun.targetYaw;
+    gun.pitch = gun.targetPitch;
+    cooldown = 0;
+    fire();
+  },
 };
