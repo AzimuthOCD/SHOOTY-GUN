@@ -877,9 +877,9 @@ function buildSteel(o: Top, sd: SteelDef, far: boolean) {
   }
   // Dueling tree: six paddles on arms out to alternate sides, low to high.
   const arms: { y: number; side: number; reach: number }[] = [];
-  const reach = 0.5;
-  for (let i = 0; i < 6; i++) arms.push({ y: 0.75 + i * 0.36, side: i % 2 === 0 ? -1 : 1, reach });
-  addTreeFrame(x, o.y, z, 0.75 + 5 * 0.36 + 0.3, arms);
+  const reach = 0.68;
+  for (let i = 0; i < 6; i++) arms.push({ y: 0.8 + i * 0.5, side: i % 2 === 0 ? -1 : 1, reach });
+  addTreeFrame(x, o.y, z, 0.8 + 5 * 0.5 + 0.3, arms);
   arms.forEach((a, i) => {
     const pos = new THREE.Vector3(x + a.side * (reach + PADDLE.w / 2 - 0.04), o.y + a.y - PADDLE.h / 2 + 0.05, z);
     addSteel(makePaddle(i), pos, RAPIER.ColliderDesc.cuboid(PADDLE.w / 2, PADDLE.h / 2, PADDLE.t / 2 + 0.01), {
@@ -930,7 +930,7 @@ function hitSteel(st: Steel, ball: Ball | null) {
 }
 
 /** How hard a ball shoves a spinner per unit of lever below the axle. */
-const SPIN_KICK = 8.5;
+const SPIN_KICK = 4.0;
 const SPIN_G = 12; // g over the paddle's effective length
 const SPIN_DRAG = 0.55;
 

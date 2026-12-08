@@ -224,7 +224,7 @@ const STAGES: LevelDef[] = [
     ],
   },  {
     stage: 'SPINNER SALOON',
-    tip: 'Spinners count when they go over the top. Hit the big paddle low, then again before it swings back.',
+    tip: 'Spinners only count when they go over the top. Hit the big paddle low and keep hitting it before it swings back.',
     ammo: 24,
     depth: 1,
     rows: [],

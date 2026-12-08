@@ -1517,7 +1517,7 @@ export function bruiseBlock(mesh: THREE.Mesh, amount: number) {
 /** Sizes of the steel, in world units. */
 export const IPSC = { w: 0.9, h: 1.35, t: 0.07, stand: 0.35 };
 export const RACK_R = 0.24;
-export const PADDLE = { w: 0.36, h: 0.5, t: 0.05 };
+export const PADDLE = { w: 0.54, h: 0.74, t: 0.06 };
 
 const steelPaint = ['#f4f1ea', '#d62839', '#1f9d55', '#ff8a1f'].map((c) => sharedToon({ color: c }));
 const steelEdge = sharedToon({ color: '#3d4452' });
