@@ -1,7 +1,7 @@
 // Safari's page zoom (the aA menu, or Settings > Safari > Page Zoom) shrinks the page's
 // CSS pixels, so a zoomed-in iPad looks like a phone to the layout and every button
-// comes out huge. Measure the real screen against the page, undo the zoom on the
-// overlays, and choose the layout from the real size.
+// comes out huge. Measure the real screen against the page, shrink the overlays
+// back down (see --ui-s in style.css), and choose the layout from the real size.
 
 const root = document.documentElement;
 const touch = window.matchMedia('(pointer: coarse)');
@@ -22,7 +22,7 @@ export function fitUi() {
     const found = Math.min(zw, zh);
     if (found > 1.25) z = Math.min(3, found);
   }
-  root.style.setProperty('--ui-zoom', String(1 / z));
+  root.style.setProperty('--ui-s', String(1 / z));
   const W = w * z;
   const H = h * z;
   root.classList.toggle('mq-h640', H <= 640);
