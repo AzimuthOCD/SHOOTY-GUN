@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import './style.css';
+import './fitui';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
 import { getLevel, type Structure, type Platform, type Bridge } from './levels';
 import {

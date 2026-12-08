@@ -33,6 +33,14 @@ body {
 }
 
 /* ---------- HUD ---------- */
+/* fitUi() undoes browser page zoom on these, so a zoomed-in iPad still gets the iPad layout. */
+#hud,
+#boosters,
+#toast,
+.screen {
+  zoom: var(--ui-zoom, 1);
+}
+
 #hud {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 14px);
@@ -456,15 +464,14 @@ body {
   }
 }
 
-@media (max-height: 640px) {
-  .booster {
-    width: 64px;
-    height: 64px;
-  }
-  .card {
-    padding: 18px 28px 24px;
-    gap: 10px;
-  }
+/* Layout class set by fitUi() from the real screen size: (max-height: 640px) */
+html.mq-h640 .booster {
+  width: 64px;
+  height: 64px;
+}
+html.mq-h640 .card {
+  padding: 18px 28px 24px;
+  gap: 10px;
 }
 
 /* ---------- Update button ---------- */
@@ -524,145 +531,143 @@ body {
 }
 
 /* ---------- Phones ---------- */
-@media (max-width: 600px) {
-  #hud {
-    left: calc(env(safe-area-inset-left) + 10px);
-    right: calc(env(safe-area-inset-right) + 10px);
-  }
-  .hud-left,
-  .hud-right {
-    min-width: 0;
-    gap: 6px;
-  }
-  .pill {
-    padding: 2px 10px 2px 8px;
-    border-width: 3px;
-    gap: 5px;
-  }
-  .pill-label {
-    font-size: 11px;
-  }
-  .pill-value {
-    font-size: 22px;
-  }
-  .coin {
-    width: 16px;
-    height: 16px;
-    border-width: 2px;
-  }
-  .level-label {
-    font-size: 20px;
-  }
-  .progress {
-    width: 110px;
-    height: 12px;
-  }
-  .round-btn {
-    width: 44px;
-    height: 44px;
-  }
-  .pause-icon {
-    width: 14px;
-    height: 16px;
-    border-left-width: 5px;
-    border-right-width: 5px;
-  }
-  #boosters {
-    left: calc(env(safe-area-inset-left) + 10px);
-    right: calc(env(safe-area-inset-right) + 10px);
-    justify-content: center;
-    gap: 10px;
-  }
-  .booster {
-    width: 64px;
-    height: 64px;
-    border-radius: 18px;
-  }
-  .booster .b-icon {
-    font-size: 24px;
-  }
-  .booster .b-name {
-    font-size: 11px;
-  }
-  .card {
-    min-width: 0;
-    width: min(340px, 90vw);
-    padding: 20px 18px 24px;
-  }
-  .card h2 {
-    font-size: 40px;
-  }
-  .big-btn {
-    min-width: 0;
-    width: 100%;
-    font-size: 26px;
-  }
-  .tagline {
-    font-size: 24px;
-  }
-  .toast {
-    font-size: 32px;
-  }
-  .update-btn {
-    font-size: 16px;
-    padding: 6px 12px;
-    border-width: 3px;
-  }
+/* Layout class set by fitUi() from the real screen size: (max-width: 600px) */
+html.mq-w600 #hud {
+  left: calc(env(safe-area-inset-left) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+}
+html.mq-w600 .hud-left,
+html.mq-w600 .hud-right {
+  min-width: 0;
+  gap: 6px;
+}
+html.mq-w600 .pill {
+  padding: 2px 10px 2px 8px;
+  border-width: 3px;
+  gap: 5px;
+}
+html.mq-w600 .pill-label {
+  font-size: 11px;
+}
+html.mq-w600 .pill-value {
+  font-size: 22px;
+}
+html.mq-w600 .coin {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+html.mq-w600 .level-label {
+  font-size: 20px;
+}
+html.mq-w600 .progress {
+  width: 110px;
+  height: 12px;
+}
+html.mq-w600 .round-btn {
+  width: 44px;
+  height: 44px;
+}
+html.mq-w600 .pause-icon {
+  width: 14px;
+  height: 16px;
+  border-left-width: 5px;
+  border-right-width: 5px;
+}
+html.mq-w600 #boosters {
+  left: calc(env(safe-area-inset-left) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  justify-content: center;
+  gap: 10px;
+}
+html.mq-w600 .booster {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+}
+html.mq-w600 .booster .b-icon {
+  font-size: 24px;
+}
+html.mq-w600 .booster .b-name {
+  font-size: 11px;
+}
+html.mq-w600 .card {
+  min-width: 0;
+  width: min(340px, 90vw);
+  padding: 20px 18px 24px;
+}
+html.mq-w600 .card h2 {
+  font-size: 40px;
+}
+html.mq-w600 .big-btn {
+  min-width: 0;
+  width: 100%;
+  font-size: 26px;
+}
+html.mq-w600 .tagline {
+  font-size: 24px;
+}
+html.mq-w600 .toast {
+  font-size: 32px;
+}
+html.mq-w600 .update-btn {
+  font-size: 16px;
+  padding: 6px 12px;
+  border-width: 3px;
 }
 
 /* Phones on their side: very little height */
-@media (max-height: 500px) {
-  .logo span {
-    font-size: clamp(50px, 18vh, 110px);
-  }
-  .logo span + span {
-    font-size: clamp(60px, 22vh, 130px);
-  }
-  .screen {
-    gap: 8px;
-  }
-  .tagline {
-    font-size: 20px;
-  }
-  #play-btn {
-    font-size: 32px;
-    min-width: 220px;
-    padding: 6px 20px;
-  }
-  .card {
-    padding: 12px 22px 16px;
-    gap: 8px;
-  }
-  .card h2 {
-    font-size: 32px;
-    margin: 0;
-  }
-  .stars {
-    font-size: 44px;
-  }
-  .reward {
-    font-size: 28px;
-  }
-  .big-btn {
-    font-size: 22px;
-    padding: 6px 20px;
-  }
-  .booster {
-    width: 58px;
-    height: 58px;
-  }
-  /* Stack boosters down the right edge so they don't cover the tower */
-  #boosters {
-    left: auto;
-    right: calc(env(safe-area-inset-right) + 10px);
-    bottom: calc(env(safe-area-inset-bottom) + 10px);
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 10px;
-  }
-  .booster .b-name {
-    display: none;
-  }
+/* Layout class set by fitUi() from the real screen size: (max-height: 500px) */
+html.mq-h500 .logo span {
+  font-size: clamp(50px, 18vh, 110px);
+}
+html.mq-h500 .logo span + span {
+  font-size: clamp(60px, 22vh, 130px);
+}
+html.mq-h500 .screen {
+  gap: 8px;
+}
+html.mq-h500 .tagline {
+  font-size: 20px;
+}
+html.mq-h500 #play-btn {
+  font-size: 32px;
+  min-width: 220px;
+  padding: 6px 20px;
+}
+html.mq-h500 .card {
+  padding: 12px 22px 16px;
+  gap: 8px;
+}
+html.mq-h500 .card h2 {
+  font-size: 32px;
+  margin: 0;
+}
+html.mq-h500 .stars {
+  font-size: 44px;
+}
+html.mq-h500 .reward {
+  font-size: 28px;
+}
+html.mq-h500 .big-btn {
+  font-size: 22px;
+  padding: 6px 20px;
+}
+html.mq-h500 .booster {
+  width: 58px;
+  height: 58px;
+}
+/* Stack boosters down the right edge so they don't cover the tower */
+html.mq-h500 #boosters {
+  left: auto;
+  right: calc(env(safe-area-inset-right) + 10px);
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+}
+html.mq-h500 .booster .b-name {
+  display: none;
 }
 
 /* ---------- In-game update button ---------- */
@@ -685,12 +690,11 @@ body {
   transform: translateY(4px);
   box-shadow: 0 1px 0 #3b1f4f;
 }
-@media (max-width: 600px) {
-  .hud-update {
-    font-size: 13px;
-    padding: 5px 9px;
-    border-width: 3px;
-  }
+/* Layout class set by fitUi() from the real screen size: (max-width: 600px) */
+html.mq-w600 .hud-update {
+  font-size: 13px;
+  padding: 5px 9px;
+  border-width: 3px;
 }
 
 /* ---------------- Kid mode */
@@ -777,27 +781,25 @@ body {
   25% { transform: translateX(-6px); }
   75% { transform: translateX(6px); }
 }
-@media (max-height: 500px) {
-  .gate-card { gap: 6px; padding: 14px 24px 20px; }
-  .gate-exit { font-size: 32px; padding: 14px 24px; margin-top: 6px; min-width: 260px; }
+/* Layout class set by fitUi() from the real screen size: (max-height: 500px) */
+html.mq-h500 .gate-card { gap: 6px; padding: 14px 24px 20px; }
+html.mq-h500 .gate-exit { font-size: 32px; padding: 14px 24px; margin-top: 6px; min-width: 260px; }
+/* Layout class set by fitUi() from the real screen size: (max-height: 500px) */
+html.mq-h500 #pause-screen .card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  justify-items: stretch;
 }
-@media (max-height: 500px) {
-  #pause-screen .card {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 12px;
-    justify-items: stretch;
-  }
-  #pause-screen .card h2 {
-    grid-column: 1 / -1;
-    justify-self: center;
-  }
-  #pause-screen .big-btn {
-    min-width: 0;
-    font-size: 20px;
-    white-space: nowrap;
-    padding: 10px 14px;
-  }
+html.mq-h500 #pause-screen .card h2 {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+html.mq-h500 #pause-screen .big-btn {
+  min-width: 0;
+  font-size: 20px;
+  white-space: nowrap;
+  padding: 10px 14px;
 }
 
 #pause-screen .card {
@@ -844,9 +846,8 @@ input:focus-visible {
   transform: translateY(4px);
   box-shadow: 0 1px 0 #3b1f4f;
 }
-@media (max-height: 500px) {
-  .kid-pill { font-size: 16px; padding: 6px 14px; }
-}
+/* Layout class set by fitUi() from the real screen size: (max-height: 500px) */
+html.mq-h500 .kid-pill { font-size: 16px; padding: 6px 14px; }
 
 /* Price badge on an empty booster: little coin + price */
 .booster .b-count .coin {
@@ -879,19 +880,20 @@ input:focus-visible {
     animation: none !important;
   }
 }
-@media (max-height: 500px), (max-width: 600px) {
-  .booster.empty .b-count {
-    font-size: 12px;
-    height: 22px;
-    min-width: 0;
-    padding: 0 5px;
-    top: -9px;
-    right: -14px;
-    border-width: 2px;
-  }
-  .booster .b-count .coin {
-    width: 10px;
-    height: 10px;
-    margin-right: 2px;
-  }
+/* Layout class set by fitUi() from the real screen size: (max-height: 500px), (max-width: 600px) */
+html.mq-h500 .booster.empty .b-count,
+html.mq-w600 .booster.empty .b-count {
+  font-size: 12px;
+  height: 22px;
+  min-width: 0;
+  padding: 0 5px;
+  top: -9px;
+  right: -14px;
+  border-width: 2px;
+}
+html.mq-h500 .booster .b-count .coin,
+html.mq-w600 .booster .b-count .coin {
+  width: 10px;
+  height: 10px;
+  margin-right: 2px;
 }
