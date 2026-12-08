@@ -681,11 +681,9 @@ export function setRock(tops: { x: number; y: number; z: number; w: number; d: n
   });
 }
 
-// Bridges and stairs between rocks
+// Rope bridges between rocks
 const ropeMat = toon({ color: '#c9a36b' });
 const postMat = toon({ color: '#7a4a24' });
-const stairMat = toon({ map: tex.slabTexture() });
-const stairSnow = toon({ color: '#fbfaff' });
 
 ropeMat.userData.shared = true;
 postMat.userData.shared = true;
@@ -732,21 +730,6 @@ export function makeSlat(sx: number, h: number, sz: number, side: (s: number) =>
     m.add(hanger);
   }
   return m;
-}
-
-export function makeStairs() {
-  const g = new THREE.Group();
-  rock.add(g);
-  return g;
-}
-
-export function addStep(g: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, d: number) {
-  const step = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.05), stairMat);
-  step.position.set(x, y, z);
-  step.castShadow = step.receiveShadow = true;
-  const snow = new THREE.Mesh(new RoundedBoxGeometry(w + 0.04, 0.06, d + 0.04, 2, 0.02), stairSnow);
-  snow.position.set(x, y + h / 2 - 0.02, z);
-  g.add(step, snow);
 }
 
 // ---------------------------------------------------------------- blocks

@@ -47,7 +47,7 @@ export interface Platform {
 }
 
 /** Joins two platforms (by index). Level ones get a wooden bridge you can knock
- *  out, with `rows` stacked on its middle; ones that climb get stairs. */
+ *  out, with `rows` stacked on its middle; ones at different heights stand apart. */
 export interface Bridge {
   a: number;
   b: number;
@@ -248,7 +248,7 @@ export const LEVELS: LevelDef[] = [
   { ammo: 12, depth: 2, rows: ['.B.', '.B.', 'BCB', 'BCB', 'CCC', 'CCC'] },
   { ammo: 12, depth: 2, rows: ['.O.', '.C.', 'OCO', '|C|', 'PCP', 'CCC'] },
   { ammo: 12, depth: 2, rows: ['.C.', 'CTC', 'CCC', 'CCC', 'CTC', 'CCC'] },
-  // Two tiers: a low wall in front, a tower up the stairs behind it
+  // Two tiers: a low wall in front, a tower up high behind it
   {
     ammo: 14,
     depth: 2,
@@ -326,7 +326,7 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   { ammo: 18, depth: 2, rows: ['.O.O.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
-  // The big one: a wide, deep fort with a keep up the stairs behind it
+  // The big one: a wide, deep fort with a keep up high behind it
   {
     ammo: 24,
     depth: 2,
@@ -407,7 +407,7 @@ function generateLevel(index: number): LevelDef {
   return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
 }
 
-/** Endless levels on several rocks: twins with a bridge, tiers with stairs, or three in a row. */
+/** Endless levels on several rocks: twins with a bridge, tiers climbing away, or three in a row. */
 function multiRock(rnd: () => number): LevelDef {
   const kind = Math.floor(rnd() * 4);
   const base = { ammo: 14, depth: 2, rows: [] as string[] };

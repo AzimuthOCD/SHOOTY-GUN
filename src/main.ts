@@ -46,8 +46,6 @@ import {
   setRope,
   addBridgePost,
   makeSlat,
-  makeStairs,
-  addStep,
   makeStarPost,
   makePlateMesh,
   PLATE_R,
@@ -642,7 +640,8 @@ function blastBridges(pos: THREE.Vector3, radius: number, power: number) {
   }
 }
 
-/** Joins two rocks. Level: a rope bridge, maybe with blocks on it. Climbing: fixed stone stairs. */
+/** Joins two rocks at the same height with a rope bridge, maybe with blocks on it.
+ *  Rocks at different heights stay apart: stairs only got in the way of shots at the back rock. */
 function buildBridge(a: Top, b: Top, br: Bridge, bodyA: RAPIER.RigidBody, bodyB: RAPIER.RigidBody) {
   const gapX = Math.abs(a.x - b.x) - (a.w + b.w) / 2;
   const gapZ = Math.abs(a.z - b.z) - (a.d + b.d) / 2;
@@ -651,37 +650,13 @@ function buildBridge(a: Top, b: Top, br: Bridge, bodyA: RAPIER.RigidBody, bodyB:
   // Edges facing each other, and the middle of the span.
   const e0 = alongX ? n.x + n.w / 2 : n.z - n.d / 2;
   const e1 = alongX ? f.x - f.w / 2 : f.z + f.d / 2;
-  const span = Math.abs(e1 - e0);
   // Run down the middle of where the two rocks overlap side to side.
   const lo0 = alongX ? Math.max(n.z - n.d / 2, f.z - f.d / 2) : Math.max(n.x - n.w / 2, f.x - f.w / 2);
   const hi0 = alongX ? Math.min(n.z + n.d / 2, f.z + f.d / 2) : Math.min(n.x + n.w / 2, f.x + f.w / 2);
   const across = hi0 > lo0 ? (lo0 + hi0) / 2 : alongX ? (n.z + f.z) / 2 : (n.x + f.x) / 2;
   const width = THREE.MathUtils.clamp(hi0 - lo0 - 0.5, 1.1, 1.6);
-  if (Math.abs(n.y - f.y) < 0.05) {
-    buildRopeBridge(n, f, n === a ? bodyA : bodyB, n === a ? bodyB : bodyA, alongX, e0, e1, across, width, br);
-    return;
-  }
-  // Stairs: steps from the near rock's top to the far one, landing a little onto each.
-  const lo = n.y < f.y ? n : f;
-  const rise = Math.abs(f.y - n.y);
-  const steps = Math.max(2, Math.round(rise / 0.32));
-  const run = (span + 0.4) / steps;
-  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  rockBodies.push(body);
-  const meshes = makeStairs();
-  for (let i = 0; i < steps; i++) {
-    // Count from the low end.
-    const t = (i + 0.5) / steps;
-    const pos = lo === n ? e0 + (e1 - e0) * t : e1 + (e0 - e1) * t;
-    const h = rise * ((i + 1) / steps);
-    const sx = alongX ? run : width;
-    const sz = alongX ? width : run;
-    const cx = alongX ? pos : across;
-    const cz = alongX ? across : pos;
-    const cy = lo.y - 0.6 + (h + 0.6) / 2;
-    world.createCollider(RAPIER.ColliderDesc.cuboid(sx / 2, (h + 0.6) / 2, sz / 2).setTranslation(cx, cy, cz).setFriction(0.6), body);
-    addStep(meshes, cx, cy, cz, sx, h + 0.6, sz);
-  }
+  if (Math.abs(n.y - f.y) >= 0.05) return;
+  buildRopeBridge(n, f, n === a ? bodyA : bodyB, n === a ? bodyB : bodyA, alongX, e0, e1, across, width, br);
 }
 
 function buildLevel(index: number) {
