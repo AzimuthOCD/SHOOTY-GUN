@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import './style.css';
 import './fitui';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
-import { getLevel, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
+import { getLevel as getLevelDef, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
 import {
   BARREL_LEN,
   BLOCK_COLORS,
@@ -108,6 +108,11 @@ const PROPS: Record<BlockKind, Props> = {
   wallpanel: { density: 0.8, friction: 0.5, restitution: 0.05 },
   steel: { density: 1.5, friction: 0.5, restitution: 0.05 },
   shingle: { density: 0.6, friction: 0.5, restitution: 0.05 },
+  // Safes and weights are heavy, though not so heavy the stacks under them go wobbly.
+  // Cannonballs only nudge them (see shrugOff): they come down by other means.
+  safe: { density: 4.5, friction: 0.9, restitution: 0 },
+  weight: { density: 6, friction: 0.9, restitution: 0 },
+  ice: { density: 0.9, friction: 0.02, restitution: 0.05 },
 };
 // What each kind of block sounds like when something smacks it.
 const HIT_MAT: Record<BlockKind, HitMaterial> = {
@@ -126,6 +131,9 @@ const HIT_MAT: Record<BlockKind, HitMaterial> = {
   wallpanel: 'drywall',
   steel: 'metal',
   shingle: 'tile',
+  safe: 'metal',
+  weight: 'metal',
+  ice: 'glass',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -152,17 +160,41 @@ const TOUGHNESS: Record<BlockKind, number> = {
   wallpanel: 4,
   steel: 12,
   shingle: 5,
+  // Shots never break these two: drop the safe, and the weight is a tool.
+  safe: Infinity,
+  weight: Infinity,
+  ice: 4,
 };
+// A safe cracks open when it lands this fast (about a 0.7 m drop).
+const SAFE_CRACK = 5.2;
+// A falling weight crushes whatever it lands on from about half a metre up.
+const CRUSH_SPEED = 4.2;
 
 // Every target is this much heavier than its base density, so a heavy iron ball
 // shoves solid blocks instead of swatting cardboard boxes.
 const TARGET_WEIGHT = 2.5;
 
-const KIND_BY_CHAR: Record<string, BlockKind> = { C: 'crate', S: 'stone', G: 'glass', B: 'barrel', T: 'tnt', O: 'snowball' };
+const KIND_BY_CHAR: Record<string, BlockKind> = {
+  C: 'crate',
+  S: 'stone',
+  G: 'glass',
+  B: 'barrel',
+  T: 'tnt',
+  O: 'snowball',
+  A: 'safe',
+  W: 'weight',
+  I: 'ice',
+};
+/** The weight is a tool, never a target: it doesn't count toward clearing the level. */
+const isTarget = (b: { kind: BlockKind }) => b.kind !== 'weight';
 const PILLAR_D = 0.5;
 const ROOF_H = 0.62;
 
 // ---------------------------------------------------------------- state
+
+/** A level handed in by the test hook, played in place of the real one. */
+let testLevel: LevelDef | null = null;
+const getLevel = (i: number) => testLevel ?? getLevelDef(i);
 
 interface Block {
   body: RAPIER.RigidBody;
@@ -174,6 +206,11 @@ interface Block {
   lastSound: number;
   /** How battered it is; it breaks apart at TOUGHNESS[kind]. */
   damage: number;
+  /** Up-down speed last step, so a safe knows how hard it landed and a weight how hard it fell. */
+  prevVy: number;
+  /** Safes and weights: their motion before the last step, so a cannonball's shove can be undone. */
+  prevVel?: THREE.Vector3;
+  prevAng?: THREE.Vector3;
 }
 
 interface Ball {
@@ -330,12 +367,14 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
           ? RAPIER.ColliderDesc.convexHull(roofPoints(w, h, d))!
           : RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2);
   shape.setDensity(p.density * TARGET_WEIGHT).setFriction(p.friction).setRestitution(p.restitution);
+  // Ice stays slippery whatever sits on it.
+  if (kind === 'ice') shape.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
   // Every piece reports collisions so it can make a sound when it lands or gets knocked.
   shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
   const collider = world.createCollider(shape, body);
   const mesh = makeBlockMesh(kind, w, h, d);
   mesh.position.set(x, y, z);
-  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0, damage: 0 };
+  const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0, damage: 0, prevVy: 0 };
   blocks.push(b);
   blockByCollider.set(collider.handle, b);
   return b;
@@ -688,7 +727,7 @@ function buildLevel(index: number) {
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
 
-  totalBlocks = blocks.length + plates.length + steels.length;
+  totalBlocks = blocks.filter(isTarget).length + plates.length + steels.length;
   // Frame the camera on everything in the level, except the long-range rocks way downrange.
   const frame = new THREE.Box3();
   tops.forEach((t, i) => {
@@ -706,6 +745,11 @@ function buildLevel(index: number) {
   // Each extra rock is more aiming, so a couple more shots for each.
   const perBlock = tops.length > 1 ? 0.4 : 0.3;
   ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 4)) + (tops.length - 1) * 2;
+  // The deeper you get, the less slack: from level 11 a little less ammo each level,
+  // down to three quarters. Puzzles, steel and spinners set their own.
+  if (!steels.length && !def.star) ammo = Math.ceil(ammo * (1 - THREE.MathUtils.clamp((index - 10) * 0.01, 0, 0.25)));
+  // Puzzles: the ammo is the puzzle. No cushion.
+  if (def.exact) ammo = def.ammo;
   // Steel stages: every hit it takes, plus some misses.
   const steelHits = steels.reduce((n, st) => n + st.need, 0) + plates.length;
   if (steels.length) ammo = Math.max(ammo, Math.ceil(steelHits * 1.35) + 4);
@@ -1001,13 +1045,26 @@ function wakeAll() {
 // ---------------------------------------------------------------- blocks + blasts
 
 let lastPop = 0;
-function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
+function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crack') {
   if (b.dead) return;
   b.dead = true;
   const pos = v3(b.body);
   world.removeRigidBody(b.body);
   disposeMesh(b.mesh);
+  if (!isTarget(b)) {
+    // The weight just drops away: nothing to collect.
+    wakeAll();
+    return;
+  }
   cleared++;
+  if (how === 'crack') {
+    // The safe pops open: a spray of gold.
+    burst(pos, '#ffd23f', 22, 6, 0.14);
+    burst(pos, '#5f7286', 10, 5);
+    sfx.hit(1, 'metal');
+    addShake(0.12);
+    saveData.coins += 2;
+  }
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
   const bits = how === 'shatter' || how === 'poof' ? 22 : 14;
   burst(pos, color, bits, how === 'shatter' ? 5 : 6);
@@ -1049,12 +1106,17 @@ function explode(bl: PendingBlast) {
       queueBlast(p, 0.12);
       continue;
     }
+    // A blast close by blows a safe open.
+    if (b.kind === 'safe' && d < radius * 0.75) {
+      removeBlock(b, 'crack');
+      continue;
+    }
     const brk = BREAKS[b.kind];
     if (brk && d < radius * 0.6) {
       removeBlock(b, brk.how);
       continue;
     }
-    const k = 1 - d / radius;
+    const k = (1 - d / radius) * (b.kind === 'weight' ? 0.35 : 1);
     if (d < 0.01) dir.set(0, 1, 0);
     dir.normalize();
     const m = b.body.mass();
@@ -1072,6 +1134,15 @@ const qInv = new THREE.Quaternion();
 function batter(b: Block, ball: Ball, impact: number) {
   if (ball.battered.has(b)) return;
   ball.battered.add(b);
+  if (TOUGHNESS[b.kind] === Infinity) {
+    // Shots spark off steel and iron without a mark.
+    if (impact > 8) burst(v3(ball.body), '#ffe7a0', 8, 5, 0.08);
+    if (!shotproofTold) {
+      shotproofTold = true;
+      toast(b.kind === 'safe' ? 'SHOTPROOF! DROP IT' : 'TOO HEAVY! DROP IT');
+    }
+    return;
+  }
   const dmg = THREE.MathUtils.clamp((impact - 6) / 14, 0, 3) * (ball.r > BALL_R ? 2 : 1);
   if (dmg <= 0.05) return;
   b.damage += dmg;
@@ -1098,6 +1169,43 @@ function batter(b: Block, ball: Ball, impact: number) {
   inward.normalize();
   dentBlock(b.mesh, b.kind, surf, inward, 0.06 + 0.07 * dmg, ball.r * (1 + 0.25 * dmg));
   bruiseBlock(b.mesh, 0.07 * dmg);
+}
+
+let shotproofTold = false;
+
+/** Steel and iron shrug off a cannonball: keep only a sliver of the shove (enough to
+ *  slide on ice), and the ball bounces away instead of leaning on it. */
+function shrugOff(b: Block, ball: Ball) {
+  const pv = b.prevVel ?? new THREE.Vector3();
+  const pa = b.prevAng ?? new THREE.Vector3();
+  const v = b.body.linvel();
+  const a = b.body.angvel();
+  const k = 0.12;
+  b.body.setLinvel({ x: pv.x + (v.x - pv.x) * k, y: pv.y + (v.y - pv.y) * k, z: pv.z + (v.z - pv.z) * k }, true);
+  b.body.setAngvel({ x: pa.x + (a.x - pa.x) * k, y: pa.y + (a.y - pa.y) * k, z: pa.z + (a.z - pa.z) * k }, true);
+  const bv = ball.body.linvel();
+  ball.body.setLinvel({ x: bv.x * 0.3, y: bv.y * 0.3, z: bv.z * 0.3 }, true);
+}
+
+/** A falling weight lands on a piece and flattens it, then keeps going. */
+function crush(b: Block, w: Block) {
+  const v = w.body.linvel();
+  const vy = w.prevVy;
+  const at = v3(b.body);
+  removeBlock(b, b.kind === 'safe' ? 'crack' : 'poof');
+  // The shock of a ton landing cracks whatever stands right beside it, too.
+  for (const n of blocks) {
+    if (n.dead || !isTarget(n)) continue;
+    const p = n.body.translation();
+    if (Math.abs(p.y - at.y) < 0.5 && Math.hypot(p.x - at.x, p.z - at.z) < 1.1) {
+      if (n.kind === 'safe') removeBlock(n, 'crack');
+      else if (TOUGHNESS[n.kind] <= 5) removeBlock(n, 'poof');
+    }
+  }
+  // Carry on down through the stack instead of stopping dead on the first piece.
+  w.body.setLinvel({ x: v.x, y: Math.min(v.y, vy * 0.75), z: v.z }, true);
+  addShake(0.2);
+  sfx.hit(1, 'metal');
 }
 
 let impactsThisFrame = 0;
@@ -1146,6 +1254,7 @@ function handleCollisions() {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock && !otherBlock.dead) {
+          if (TOUGHNESS[otherBlock.kind] === Infinity) shrugOff(otherBlock, ball);
           sfx.hit(impact / 10, HIT_MAT[otherBlock.kind]);
           batter(otherBlock, ball, impact);
           // Feel the hit: a small kick of the camera and chips of whatever it struck.
@@ -1157,6 +1266,16 @@ function handleCollisions() {
             burst(v3(ball.body), chip, Math.round(4 + 6 * k), 4 * k + 2, 0.12);
           }
         }
+      }
+      // A one-ton weight coming down flattens what it lands on.
+      if (block && !block.dead && isTarget(block) && otherBlock && !otherBlock.dead && otherBlock.kind === 'weight' && -otherBlock.prevVy > CRUSH_SPEED) {
+        crush(block, otherBlock);
+        continue;
+      }
+      // A safe that falls and lands hard pops open.
+      if (block && !block.dead && block.kind === 'safe' && !ball && !otherBall && -block.prevVy > SAFE_CRACK) {
+        removeBlock(block, 'crack');
+        continue;
       }
       // Pieces knocking into each other or landing on the rock make their own sound too.
       if (block && !block.dead && !ball && !otherBall && impact > 2.5) impactSound(block, impact);
@@ -1256,6 +1375,7 @@ function fire() {
   }
 
   if (!rapid && !saveData.kidMode) ammo--;
+  tipShot();
   if (booster) {
     if (!saveData.kidMode) saveData.boosters[booster]--;
     pendingBooster = null;
@@ -1610,6 +1730,28 @@ function toast(text: string) {
   toastTimer = window.setTimeout(() => toastEl.classList.add('hidden'), 1200);
 }
 
+const tipEl = $('tip');
+let tipTimer = 0;
+let tipShots = 0;
+/** The level's hint stays up for a few seconds, or until your second shot. */
+function showTip(text: string | null) {
+  clearTimeout(tipTimer);
+  tipShots = 0;
+  if (!text) {
+    tipEl.classList.add('hidden');
+    return;
+  }
+  tipEl.textContent = text;
+  tipEl.classList.remove('hidden');
+  srLive.textContent = '';
+  requestAnimationFrame(() => (srLive.textContent = text));
+  tipTimer = window.setTimeout(() => tipEl.classList.add('hidden'), 10000);
+}
+function tipShot() {
+  if (tipEl.classList.contains('hidden')) return;
+  if (++tipShots >= 2) tipEl.classList.add('hidden');
+}
+
 function show(el: HTMLElement, on: boolean) {
   el.classList.toggle('hidden', !on);
   syncModal();
@@ -1690,6 +1832,12 @@ function startLevel() {
   show(loseScreen, false);
   const def = getLevel(levelIndex);
   const sp = def.star;
+  shotproofTold = false;
+  showTip(def.tip ?? null);
+  if (def.name) {
+    toast(def.name);
+    return;
+  }
   if (def.stage) {
     toast(`STAGE: ${def.stage}`);
     return;
@@ -1928,7 +2076,7 @@ function win() {
 function lose() {
   phase = 'lost';
   sfx.lose();
-  const left = blocks.filter((b) => !b.dead).length;
+  const left = blocks.filter((b) => !b.dead && isTarget(b)).length;
   $('lose-left').textContent = `${left} block${left === 1 ? '' : 's'} left`;
   const canBuy = saveData.coins >= AMMO_PRICE;
   moreAmmoBtn.disabled = !canBuy;
@@ -1992,10 +2140,19 @@ function physicsStep() {
   for (const b of blocks) {
     if (b.body.isSleeping()) {
       b.prevSpeed = 0;
+      b.prevVy = 0;
+      b.prevVel?.set(0, 0, 0);
+      b.prevAng?.set(0, 0, 0);
       continue;
     }
     const v = b.body.linvel();
     b.prevSpeed = Math.hypot(v.x, v.y, v.z);
+    b.prevVy = v.y;
+    if (TOUGHNESS[b.kind] === Infinity) {
+      const a = b.body.angvel();
+      (b.prevVel ??= new THREE.Vector3()).set(v.x, v.y, v.z);
+      (b.prevAng ??= new THREE.Vector3()).set(a.x, a.y, a.z);
+    }
   }
   for (const b of balls) {
     if (b.dead) continue;
@@ -2049,7 +2206,7 @@ function step(dt: number) {
     }
     lastRapid = rapidNow;
 
-    if (blocks.length === 0 && platesLeft() === 0 && steelLeft() === 0 && winTimer < 0) {
+    if (!blocks.some(isTarget) && platesLeft() === 0 && steelLeft() === 0 && winTimer < 0) {
       winTimer = 1.2;
       sfx.win();
       confetti();
@@ -2234,6 +2391,11 @@ void boot();
   },
   wake: wakeAll,
   camera,
+  /** Play a level made up on the spot (for testing designs). Pass null to go back. */
+  custom(def: LevelDef | null) {
+    testLevel = def;
+    startLevel();
+  },
   scope(on = true, zoom?: number) {
     if (zoom !== undefined) setZoom(zoom);
     if (on) openScope();

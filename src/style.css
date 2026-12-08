@@ -1165,3 +1165,35 @@ html.mq-h500 .scope-btn .b-name {
     animation: none;
   }
 }
+
+/* A level's hint: stays up until you've had a shot or two. */
+.tip {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 92px);
+  translate: -50% 0;
+  scale: var(--ui-s, 1);
+  transform-origin: 50% 0;
+  max-width: min(620px, 84vw);
+  padding: 10px 20px;
+  border-radius: 18px;
+  border: 4px solid #3b1f4f;
+  background: #fff8e6;
+  box-shadow: 0 5px 0 #3b1f4f;
+  color: #3b1f4f;
+  font-size: 21px;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.tip.hidden {
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+}
+html.mq-h500 .tip {
+  top: calc(env(safe-area-inset-top) + 64px);
+  font-size: 16px;
+  padding: 6px 14px;
+}

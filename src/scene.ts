@@ -13,7 +13,9 @@ const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
 export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof'
   // Building kit
-  | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle';
+  | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle'
+  // Puzzle pieces: a shotproof safe, a one-ton iron weight, slippery ice
+  | 'safe' | 'weight' | 'ice';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -31,6 +33,9 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   wallpanel: '#efede6',
   steel: '#6b7c8f',
   shingle: '#c1502e',
+  safe: '#5f7286',
+  weight: '#2c3038',
+  ice: '#bfeeff',
 };
 
 // Festive colours for the win confetti
@@ -763,7 +768,15 @@ const blockMaps = {
   barrelSide: tex.barrelSideTexture(),
   barrelTop: tex.barrelTopTexture(),
   pillar: tex.pillarTexture(),
+  safe: tex.safeTexture(),
+  weight: tex.weightTexture(),
+  ice: tex.iceTexture(),
 };
+const safeRibbon = toon({ color: '#e5383b' });
+safeRibbon.userData.shared = true;
+const weightRing = toon({ color: '#3a3f4b' });
+weightRing.userData.shared = true;
+const ringGeo = new THREE.TorusGeometry(0.17, 0.05, 8, 18);
 const pillarCap = toon({ color: '#ffc21a' });
 pillarCap.userData.shared = true;
 const snowMat = toon({ color: '#f4fbff' });
@@ -861,6 +874,27 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     geo.translate(0, 0, -d / 2);
     // Group 0 is the two triangle ends (gingerbread), group 1 the slopes (snow).
     mesh = kind === 'roof' ? new THREE.Mesh(geo, [roofGinger, roofSnow]) : new THREE.Mesh(geo, [kitMats.gable, kitMats.tile]);
+  } else if (kind === 'safe') {
+    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.safe }));
+    // A red ribbon round it, tied in a bow on top: it's still a present.
+    const band = new THREE.Mesh(boxGeo(0.14, h + 0.02, d + 0.02), safeRibbon);
+    const band2 = new THREE.Mesh(boxGeo(w + 0.02, 0.02, 0.14), safeRibbon);
+    band2.position.y = h / 2;
+    mesh.add(band, band2);
+    for (const side of [-1, 1]) {
+      const loop = new THREE.Mesh(bowGeo, safeRibbon);
+      loop.position.set(side * 0.12, h / 2 + 0.08, 0);
+      loop.rotation.set(0, Math.PI / 2, side * 0.6);
+      loop.scale.set(1, 1, 0.6);
+      mesh.add(loop);
+    }
+  } else if (kind === 'weight') {
+    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.weight }));
+    const ring = new THREE.Mesh(ringGeo, weightRing);
+    ring.position.y = h / 2 + 0.1;
+    mesh.add(ring);
+  } else if (kind === 'ice') {
+    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.ice, transparent: true, opacity: 0.85 }));
   } else if (kind === 'glass') {
     mesh = new THREE.Mesh(
       boxGeo(w, h, d),
@@ -893,7 +927,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     }
   }
   mesh.userData.size = [w, h, d];
-  mesh.castShadow = kind !== 'glass';
+  mesh.castShadow = kind !== 'glass' && kind !== 'ice';
   mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;

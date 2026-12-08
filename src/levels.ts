@@ -6,6 +6,9 @@
 //   O snowball (rolls, poofs when hit)
 //   ^ gingerbread roof (a snowy wedge across the full depth)
 //   P pillar: a tall column that runs up through every | stacked above it
+//   A safe: shotproof and heavy. It only cracks open when it drops, gets crushed or blown up
+//   W one-ton iron weight: shotproof, crushes whatever it falls on, doesn't count as a target
+//   I ice: so slippery that whatever sits on it slides when it's hit
 //   . empty
 // A row made only of '=' and '.' is a thin plank row.
 
@@ -56,6 +59,11 @@ export interface Bridge {
 
 export interface LevelDef {
   ammo: number;
+  /** Puzzle levels: the name shows as the level starts, the tip in a banner under it,
+   *  and `exact` means the ammo is exactly `ammo`, with no cushion added. */
+  name?: string;
+  tip?: string;
+  exact?: boolean;
   depth: number;
   rows: string[];
   /** A practical-shooting stage: its name shows when it starts. */
@@ -216,6 +224,59 @@ const STAGES: LevelDef[] = [
   },
 ];
 
+// Puzzle levels: each one has a right way in, and the ammo to match. Shooting
+// the obvious thing (the safes, the weights, the TNT) runs you dry.
+const PUZZLES: LevelDef[] = [
+  {
+    name: 'ICE FLOOR',
+    tip: "Safes are shotproof. They only crack open when they fall. Ice is slippery...",
+    ammo: 4,
+    exact: true,
+    depth: 1,
+    rows: ['AAA', 'AAA', 'III'],
+  },
+  {
+    name: 'SAFE DROP',
+    tip: "Iron can't be broken and doesn't count. Which leg holds the safes up?",
+    ammo: 3,
+    exact: true,
+    depth: 1,
+    rows: ['AAA', '===', 'W.G', 'W.G'],
+  },
+  {
+    name: 'HEAVY TOP',
+    tip: 'A one-ton weight crushes whatever it lands on.',
+    ammo: 3,
+    exact: true,
+    depth: 1,
+    rows: ['WWW', 'GGG', 'CCC', 'CCC', 'CCC'],
+  },
+  {
+    name: 'THE VAULT',
+    tip: 'TNT only cracks a safe up close.',
+    ammo: 2,
+    exact: true,
+    depth: 1,
+    rows: ['.T.', '.G.', '.G.', 'AGA'],
+  },
+  { name: 'DEAD WEIGHT', ammo: 3, exact: true, depth: 1, rows: ['W.W', 'G.G', 'A.A', 'A.A'] },
+  { name: 'ICE SHELF', ammo: 4, exact: true, depth: 1, rows: ['AAA', 'III', 'WWW', 'WWW'] },
+  { name: 'LOAD BEARING', ammo: 3, exact: true, depth: 1, rows: ['AAAAA', 'IIIII', '=====', 'W...G', 'W...G', 'W...G'] },
+  { name: 'TIMBER!', ammo: 3, exact: true, depth: 1, rows: ['A...A', 'A...A', 'A...A', 'A...A', 'G...G', 'WW.WW'] },
+  { name: 'FOUNDRY', ammo: 2, exact: true, depth: 1, rows: ['.W.W.', '.G.G.', 'AAAAA', 'WWWWW'] },
+  {
+    name: 'COUNTING HOUSE',
+    ammo: 5,
+    exact: true,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -2.6, depth: 1, rows: ['.T.', '.G.', '.G.', 'AGA'] },
+      { x: 2.4, z: 4, y: 2.4, depth: 1, rows: ['AAA', 'III', 'WWW'] },
+    ],
+  },
+];
+
 export const LEVELS: LevelDef[] = [
   { ammo: 10, depth: 1, rows: ['C.C.C', 'C.C.C', 'C.C.C'] },
   { ammo: 10, depth: 2, rows: ['.C.', '.C.', 'CCC', 'CCC'] },
@@ -263,7 +324,7 @@ export const LEVELS: LevelDef[] = [
   STAGES[0],
   { ammo: 10, depth: 2, rows: [], width: 5, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
   { ammo: 14, depth: 2, rows: ['.S.', 'SCS', 'SCS', 'SGS', 'SCS', 'SSS'] },
-  { ammo: 16, depth: 2, rows: ['..C..', '..G..', '.CTC.', '.CGC.', '.CCC.', 'CCCCC', 'CCCCC'] },
+  { ammo: 16, depth: 2, rows: ['..A..', '..G..', '.CTC.', '.CGC.', '.CCC.', 'CCCCC', 'CCCCC'] },
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
   { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
   { ammo: 12, depth: 1, rows: [], star: 'polish' },
@@ -295,7 +356,7 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   { ammo: 16, depth: 2, rows: ['.S.', 'SSS', 'CCC', 'CTC', 'CCC', 'SCS', 'SSS'] },
-  { ammo: 18, depth: 2, rows: ['B.B.B', 'C.C.C', 'CGCGC', 'CCCCC', 'CCTCC', 'CCCCC'] },
+  { ammo: 18, depth: 2, rows: ['A.A.A', 'C.C.C', 'CGCGC', 'CCCCC', 'CCTCC', 'CCCCC'] },
   {
     ammo: 11,
     depth: 2,
@@ -306,7 +367,7 @@ export const LEVELS: LevelDef[] = [
       { type: 'house', x: 2.1, w: 3, d: 2 },
     ],
   },
-  { ammo: 20, depth: 2, rows: ['..T..', '.CCC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
+  { ammo: 20, depth: 2, rows: ['..T..', '.CAC.', '.BBB.', '.GCG.', 'CCGCC', 'CCSCC', 'SCTCS', 'SSCSS'] },
   { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
   { ammo: 10, depth: 1, rows: [], star: 'propeller' },
   STAGES[2],
@@ -325,7 +386,7 @@ export const LEVELS: LevelDef[] = [
       { a: 1, b: 2, rows: ['O', 'C'] },
     ],
   },
-  { ammo: 18, depth: 2, rows: ['.O.O.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
+  { ammo: 18, depth: 2, rows: ['.W.W.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
   // The big one: a wide, deep fort with a keep up high behind it
   {
     ammo: 24,
@@ -364,6 +425,11 @@ export const LEVELS: LevelDef[] = [
   STAGES[10],
 ];
 
+// Each puzzle slots in after one of the levels above (counted before any go in),
+// so a new idea turns up every few levels.
+const PUZZLE_AFTER = [5, 7, 10, 13, 16, 19, 23, 26, 31, 35];
+for (let i = PUZZLE_AFTER.length - 1; i >= 0; i--) LEVELS.splice(PUZZLE_AFTER[i], 0, PUZZLES[i]);
+
 
 // Seeded RNG so generated levels are the same every time you replay them.
 function mulberry32(seed: number) {
@@ -379,8 +445,10 @@ function mulberry32(seed: number) {
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
   // Every fourth endless level is a Texas star, with a little less ammo each lap.
-  // Every eighth endless level is a steel stage.
+  // Every eighth endless level is a steel stage, and every eighth (offset) a puzzle.
   if (index % 8 === 6) return STAGES[(Math.floor(index / 8) + 1) % STAGES.length];
+  // And every eighth, offset from those, is one of the puzzles again.
+  if (index % 8 === 4) return PUZZLES[Math.floor(index / 8) % PUZZLES.length];
   if (index % 4 === 2) {
     const kind = (['texas', 'polish', 'propeller'] as const)[Math.floor(index / 4) % 3];
     const plates = kind === 'texas' ? 5 : kind === 'polish' ? 8 : 6;
