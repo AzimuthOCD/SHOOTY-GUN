@@ -62,6 +62,8 @@ import {
   scopeClose,
   scopeZoom,
   scopePan,
+  scopeLookAt,
+  scopeMoving,
   viewSize,
   SCOPE_MIN,
   SCOPE_MAX,
@@ -1346,7 +1348,8 @@ const scopeFire = document.getElementById('scope-fire') as HTMLButtonElement;
 let scopeMode = false;
 let scopeShown = false;
 let scopeNext = 0;
-const scopePtrs = new Map<number, { x: number; y: number }>();
+const scopePtrs = new Map<number, { x: number; y: number; sx: number; sy: number; t: number; moved: boolean }>();
+let scopePinched = false;
 let pinchDist = 0;
 let pinchZoom = 4;
 
@@ -1403,6 +1406,7 @@ function closeScope() {
   scopeMode = false;
   scopeClose();
   scopePtrs.clear();
+  scopePinched = false;
   scopeEl.classList.add('hidden');
   scopeEl.setAttribute('aria-hidden', 'true');
   scopeBtn.classList.remove('on');
@@ -1416,6 +1420,8 @@ function setZoom(z: number) {
 /** Show the scope button only while long range targets are up. */
 function updateScopeUi() {
   if (scopeMode && phase !== 'playing') closeScope();
+  // Keep the cannon tracking the crosshair while it glides to a tapped spot.
+  if (scopeMode && scopeMoving()) scopeAim();
   const want = phase === 'playing' && (scopeMode || steels.some((st) => st.far && !st.down));
   if (want !== scopeShown) {
     scopeShown = want;
@@ -1473,8 +1479,9 @@ canvas.addEventListener(
   { passive: false },
 );
 function scopeDown(e: PointerEvent) {
-  scopePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  scopePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false });
   if (scopePtrs.size === 2) {
+    scopePinched = true;
     const [a, b] = [...scopePtrs.values()];
     pinchDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     pinchZoom = scopeZoom();
@@ -1489,6 +1496,13 @@ function scopeMove(e: PointerEvent) {
     const [a, b] = [...scopePtrs.values()];
     setZoom(pinchZoom * (Math.hypot(a.x - b.x, a.y - b.y) / pinchDist));
   } else {
+    // Small wiggles during a tap don't count as a swipe.
+    if (!prev.moved && Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) < 10) return;
+    if (!prev.moved) {
+      prev.moved = true;
+      prev.x = prev.sx;
+      prev.y = prev.sy;
+    }
     scopePan(e.clientX - prev.x, e.clientY - prev.y);
     prev.x = e.clientX;
     prev.y = e.clientY;
@@ -1533,11 +1547,15 @@ function endAim(e: PointerEvent, shoot: boolean) {
   }
 }
 canvas.addEventListener('pointerup', (e) => {
+  const tap = scopePtrs.get(e.pointerId);
+  if (scopeMode && tap && !tap.moved && !scopePinched && performance.now() - tap.t < 500) scopeLookAt(e.clientX, e.clientY);
   scopePtrs.delete(e.pointerId);
+  if (!scopePtrs.size) scopePinched = false;
   endAim(e, true);
 });
 canvas.addEventListener('pointercancel', (e) => {
   scopePtrs.delete(e.pointerId);
+  if (!scopePtrs.size) scopePinched = false;
   endAim(e, false);
 });
 

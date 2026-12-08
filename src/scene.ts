@@ -168,7 +168,7 @@ const camLook = new THREE.Vector3();
 // ---- Rifle scope: a narrow view from the camera, 1x to 10x, aimed by dragging.
 export const SCOPE_MIN = 1;
 export const SCOPE_MAX = 10;
-const scope = { on: false, blend: 0, zoom: 4, zoomNow: 1, yaw: 0, pitch: 0 };
+const scope = { on: false, blend: 0, zoom: 4, zoomNow: 1, yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
 const scopeLook = new THREE.Vector3();
 const plainLook = new THREE.Vector3();
 function scopeDir(out: THREE.Vector3) {
@@ -180,6 +180,8 @@ export function scopeOpen(target?: THREE.Vector3) {
   const d = (target ?? camLook).clone().sub(camPos);
   scope.yaw = Math.atan2(-d.x, -d.z);
   scope.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  scope.yawT = scope.yaw;
+  scope.pitchT = scope.pitch;
   scope.on = true;
 }
 export function scopeClose() {
@@ -192,11 +194,24 @@ export function scopeZoom(z?: number) {
   if (z !== undefined) scope.zoom = THREE.MathUtils.clamp(z, SCOPE_MIN, SCOPE_MAX);
   return scope.zoom;
 }
-/** Drag the view: the scene follows the finger, so slower when zoomed in. */
+/** Swipe the point of aim: it moves the way your finger moves, slower when zoomed in. */
 export function scopePan(dx: number, dy: number) {
   const k = THREE.MathUtils.degToRad(camera.fov) / viewSize().h;
-  scope.yaw = THREE.MathUtils.clamp(scope.yaw + dx * k, -1, 1);
-  scope.pitch = THREE.MathUtils.clamp(scope.pitch + dy * k, -0.5, 0.7);
+  scope.yawT = scope.yaw = THREE.MathUtils.clamp(scope.yawT - dx * k, -1, 1);
+  scope.pitchT = scope.pitch = THREE.MathUtils.clamp(scope.pitchT - dy * k, -0.5, 0.7);
+}
+/** Tap through the glass: the crosshair glides onto that spot. */
+export function scopeLookAt(clientX: number, clientY: number) {
+  const v = viewSize();
+  ndc.set(((clientX - v.left) / v.w) * 2 - 1, -((clientY - v.top) / v.h) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const d = raycaster.ray.direction;
+  scope.yawT = THREE.MathUtils.clamp(Math.atan2(-d.x, -d.z), -1, 1);
+  scope.pitchT = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.5, 0.7);
+}
+/** True while the crosshair is still gliding to a tapped spot. */
+export function scopeMoving() {
+  return Math.abs(scope.yawT - scope.yaw) + Math.abs(scope.pitchT - scope.pitch) > 0.0002;
 }
 
 export function updateCamera(dt: number) {
@@ -216,6 +231,11 @@ export function updateCamera(dt: number) {
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
+  if (dt) {
+    const g = Math.min(1, dt * 10);
+    scope.yaw += (scope.yawT - scope.yaw) * g;
+    scope.pitch += (scope.pitchT - scope.pitch) * g;
+  }
   if (scope.blend > 0) {
     // Swing from the normal view to the scope's line of sight.
     const t = scope.blend * scope.blend * (3 - 2 * scope.blend);

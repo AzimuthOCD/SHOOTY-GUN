@@ -947,6 +947,9 @@ html.mq-w600 .booster .b-count .coin {
 .scope-reticle {
   filter: drop-shadow(0 0 0.6px rgba(255, 255, 255, 0.5));
 }
+.reticle-lit {
+  filter: drop-shadow(0 0 1.5px #ff2b3b);
+}
 .scope-zoom {
   position: absolute;
   left: calc(env(safe-area-inset-left) + 20px);
