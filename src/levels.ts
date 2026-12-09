@@ -37,6 +37,8 @@ export type SteelDef =
   | { type: 'star'; x: number; z?: number; kind?: 'texas' | 'polish' | 'propeller' };
 
 export interface Platform {
+  /** Long range: steel standing on the ground this many yards from the gun, with a distance sign. */
+  yards?: number;
   x: number;
   z?: number;
   y?: number;
@@ -92,7 +94,7 @@ const STAGES: LevelDef[] = [
       { x: -4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
       { x: 0, z: 2, y: 0.6, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: 4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 9, z: 26, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 7, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -104,7 +106,7 @@ const STAGES: LevelDef[] = [
       { x: -3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
       { x: 3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
       { x: 0, z: 6, y: 1.2, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: -10, z: 30, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -129,7 +131,7 @@ const STAGES: LevelDef[] = [
       { x: 4.4, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
       { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: 3, z: 7, y: 2.4, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'polish' }] },
-      { x: 8.5, z: 32, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -140,9 +142,9 @@ const STAGES: LevelDef[] = [
     platforms: [
       { x: -2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
       { x: 2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
-      { x: -7, z: 18, y: 1.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 6, z: 28, y: 3, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -1, z: 40, y: 5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -9, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 8, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -154,7 +156,7 @@ const STAGES: LevelDef[] = [
       { x: -3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 0, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -5, z: 22, y: 2, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -6, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -180,7 +182,7 @@ const STAGES: LevelDef[] = [
       { x: 2.4, z: 4, y: 1.4, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: -1, z: 8, y: 2.9, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: -6, z: 4, y: 1, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 7.5, z: 26, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
   {
@@ -203,10 +205,10 @@ const STAGES: LevelDef[] = [
     platforms: [
       { x: -3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
       { x: 3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 0, z: 6, y: 2.2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: -8, z: 24, y: 2, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 8, z: 34, y: 3.5, w: 2.4, d: 1.6, far: true, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 0, z: 46, y: 6, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 3, z: 6, y: 2.2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
+      { x: -9, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 8, yards: 450, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
+      { x: -1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
     ],
     bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
   },
@@ -221,11 +223,27 @@ const STAGES: LevelDef[] = [
       { x: 4.6, w: 3.3, rows: ['.T.', 'CGC', 'CCC'] },
       { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: 3, z: 7, y: 2.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: 0, z: 12, y: 4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: -9, z: 28, y: 2.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 9, z: 38, y: 4.5, w: 2.2, d: 1.6, far: true, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -3, z: 12, y: 4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
+      { x: -8, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 6, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },  {
+    stage: 'THE LONG WALK',
+    tip: 'Real drop now. Scope in, read the sign, and hold on the BDC bar for that distance.',
+    ammo: 20,
+    depth: 1,
+    rows: [],
+    platforms: [
+      { x: -4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+      { x: -10, yards: 100, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 10, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 7, yards: 400, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
+      { x: -4, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
+      { x: 1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
+    ],
+  },
+  {
     stage: 'SPINNER SALOON',
     tip: 'Spinners only count when they go over the top. Hit the big paddle low and keep hitting it before it swings back.',
     ammo: 24,
@@ -237,7 +255,7 @@ const STAGES: LevelDef[] = [
       { x: 4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
       { x: -2.2, z: 6, y: 2, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
       { x: 2.6, z: 7, y: 2.6, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 7, z: 26, y: 2.5, w: 2.4, d: 1.6, far: true, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 7, yards: 250, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
     ],
   },
 ];
@@ -264,7 +282,7 @@ const PUZZLES: LevelDef[] = [
   {
     name: 'HEAVY TOP',
     tip: 'A one-ton weight crushes whatever it lands on.',
-    ammo: 3,
+    ammo: 4,
     exact: true,
     depth: 1,
     rows: ['WWW', 'GGG', 'CCC', 'CCC', 'CCC'],
@@ -442,6 +460,7 @@ export const LEVELS: LevelDef[] = [
   STAGES[9],
   STAGES[10],
   STAGES[11],
+  STAGES[12],
 ];
 
 // Each puzzle slots in after one of the levels above (counted before any go in),

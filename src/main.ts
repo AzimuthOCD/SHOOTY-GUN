@@ -40,11 +40,12 @@ import {
   makePaddle,
   makeSpinnerMesh,
   makeTracer,
+  scopeSight,
+  rangeScale,
   addSpinnerFrame,
   SPINNER,
   addTreeFrame,
   chipPaint,
-  makeFarArrow,
   dentBlock,
   bruiseBlock,
   makeRope,
@@ -78,7 +79,17 @@ import { BUILD_ID, latestBuild, reloadInto } from './update';
 // ---------------------------------------------------------------- tuning
 
 const GRAVITY = 20;
-const BALL_SPEED = 48;
+/** The game's old cannonball speed. Hits are still judged on this scale so towers
+ *  break the way they always have; the round itself flies like a real .223. */
+const FEEL_SPEED = 48;
+// .223 Rem, 55 gr FMJ: 3240 fps at the muzzle, about 1600 fps left at 600 yards.
+const MUZZLE_V = 987;
+const DRAG_K = 0.00125; // per meter, tuned to a G1 BC of about 0.24
+const BULLET_G = 9.81;
+const FEEL = FEEL_SPEED / MUZZLE_V;
+const YARD = 0.9144;
+const ZERO_YARDS = 100;
+const SIGHT_H = 0.066; // 2.6 inches of scope over the bore
 // A small, heavy round. Same momentum as the old cannonball, a fraction of the size.
 const BALL_R = 0.1;
 const MEGA_R = 0.2;
@@ -232,6 +243,8 @@ interface Ball {
   /** Blocks this ball has already dented: a ball rattling against one block is one hit. */
   battered: Set<object>;
   tracer: THREE.Mesh;
+  /** Real velocity while the round is in flight; null once it has struck something. */
+  fly: THREE.Vector3 | null;
 }
 
 interface PendingBlast {
@@ -269,6 +282,8 @@ interface Top {
   z: number;
   w: number;
   d: number;
+  /** Long range steel on the ground this many yards out, scaled up to match. */
+  yards?: number;
 }
 
 let phase: Phase = 'loading';
@@ -330,6 +345,8 @@ interface Steel {
   arrowY: number;
   /** A spinner swings on its axle instead of falling over. theta is about x, 0 hanging down. */
   spin?: { theta: number; omega: number; done: boolean };
+  /** Long range steel is built bigger. */
+  scale: number;
   /** Plates and paddles swing back on a hinge and stay there. */
   fall?: { theta: number; omega: number; target: number; pivot: THREE.Vector3; off: THREE.Vector3; rests: number; done: boolean };
 }
@@ -549,6 +566,10 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
 function platformTop(p: Platform): Top {
   const cols = p.rows?.length ? Math.max(...p.rows.map((r) => r.length)) : 3;
   const depth = p.depth ?? 2;
+  if (p.yards) {
+    const s = rangeScale(p.yards);
+    return { x: p.x, y: 0, z: GUN_PIVOT.z - p.yards * YARD, w: (p.w ?? 2.2) * s, d: (p.d ?? 1.6) * s, yards: p.yards };
+  }
   return {
     x: p.x,
     y: ROCK_TOP + (p.y ?? 0),
@@ -739,11 +760,12 @@ function buildLevel(index: number) {
     world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.5), rb);
     rockBodies.push(rb);
   }
-  fallY = tops.length ? Math.min(...tops.map((t) => t.y)) - 1.2 : -1;
+  const nearTops = tops.filter((t) => !t.yards);
+  fallY = nearTops.length ? Math.min(...nearTops.map((t) => t.y)) - 1.2 : -1;
   plats.forEach((p, i) => {
     buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
     for (const st of p.structures ?? []) buildStructure(tops[i], st);
-    for (const sd of p.steel ?? []) buildSteel(tops[i], sd, !!p.far);
+    for (const sd of p.steel ?? []) buildSteel(tops[i], sd, !!(p.far || p.yards));
   });
   for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
 
@@ -753,7 +775,7 @@ function buildLevel(index: number) {
   // Frame the camera on everything in the level, except the long-range rocks way downrange.
   const frame = new THREE.Box3();
   tops.forEach((t, i) => {
-    if (plats[i].far) return;
+    if (plats[i].far || plats[i].yards) return;
     frame.expandByPoint(new THREE.Vector3(t.x - t.w / 2, t.y - 0.6, t.z + t.d / 2)).expandByPoint(new THREE.Vector3(t.x + t.w / 2, t.y, t.z - t.d / 2));
   });
   for (const rig of starRigs) frame.expandByPoint(new THREE.Vector3(rig.axle.x, rig.top, rig.axle.z));
@@ -795,7 +817,7 @@ function addSteel(
   mesh: THREE.Mesh,
   pos: THREE.Vector3,
   collider: RAPIER.ColliderDesc,
-  opts: { size: Steel['size']; need: number; far: boolean; faceZ: number; push: THREE.Vector3; arrowY?: number },
+  opts: { size: Steel['size']; need: number; far: boolean; faceZ: number; push: THREE.Vector3; arrowY?: number; scale?: number },
   kinematic = false,
 ) {
   const desc = kinematic ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.fixed();
@@ -815,12 +837,8 @@ function addSteel(
     push: opts.push,
     arrow: null,
     arrowY: 0,
+    scale: opts.scale ?? 1,
   };
-  if (opts.far) {
-    st.arrow = makeFarArrow();
-    st.arrowY = pos.y + (opts.arrowY ?? 1.5);
-    st.arrow.position.set(pos.x, st.arrowY, pos.z);
-  }
   steels.push(st);
   steelByCollider.set(c.handle, st);
   return st;
@@ -829,35 +847,42 @@ function addSteel(
 function buildSteel(o: Top, sd: SteelDef, far: boolean) {
   const x = o.x + sd.x;
   const z = o.z + (sd.z ?? 0);
+  const sc = o.yards ? rangeScale(o.yards) : 1;
   if (sd.type === 'star') {
     buildSpinner(sd.kind ?? 'texas', new THREE.Vector3(x, o.y, z));
     return;
   }
   if (sd.type === 'ipsc') {
-    addIpscStand(x, o.y, z);
+    addIpscStand(x, o.y, z, sc);
     // The body's origin is the hinge at the top of the stand, so it tips over backward from there.
-    const pos = new THREE.Vector3(x, o.y + IPSC.stand, z);
+    const pos = new THREE.Vector3(x, o.y + IPSC.stand * sc, z);
+    const mesh = makeIpscMesh(steels.length);
+    mesh.scale.setScalar(sc);
     const steel = addSteel(
-      makeIpscMesh(steels.length),
+      mesh,
       pos,
-      RAPIER.ColliderDesc.cuboid(IPSC.w / 2, (IPSC.h / 2) * 0.92, IPSC.t / 2 + 0.02).setTranslation(0, (IPSC.h / 2) * 0.92, 0),
-      { size: 'big', need: sd.hits ?? 2, far, faceZ: IPSC.t / 2 + 0.016, push: new THREE.Vector3(0, 0, -1), arrowY: IPSC.h + 1.2 },
+      RAPIER.ColliderDesc.cuboid((IPSC.w / 2) * sc, (IPSC.h / 2) * 0.92 * sc, (IPSC.t / 2 + 0.02) * sc).setTranslation(0, (IPSC.h / 2) * 0.92 * sc, 0),
+      { size: 'big', need: sd.hits ?? 2, far, faceZ: IPSC.t / 2 + 0.016, push: new THREE.Vector3(0, 0, -1), arrowY: (IPSC.h + 1.2) * sc, scale: sc },
     );
     return steel;
   }
   if (sd.type === 'spinner') {
-    addSpinnerFrame(x, o.y, z);
+    addSpinnerFrame(x, o.y, z, sc);
     const S = SPINNER;
-    const pos = new THREE.Vector3(x, o.y + S.axle, z);
+    const pos = new THREE.Vector3(x, o.y + S.axle * sc, z);
+    const mesh = makeSpinnerMesh(steels.length);
+    mesh.scale.setScalar(sc);
     const st = addSteel(
-      makeSpinnerMesh(steels.length),
+      mesh,
       pos,
-      RAPIER.ColliderDesc.cuboid(S.bigW / 2, S.bigH / 2, S.t / 2 + 0.02).setTranslation(0, S.bigY, 0),
-      { size: 'big', need: 1, far, faceZ: S.t / 2, push: new THREE.Vector3(0, 0, -1), arrowY: 1.1 },
+      RAPIER.ColliderDesc.cuboid((S.bigW / 2) * sc, (S.bigH / 2) * sc, (S.t / 2 + 0.02) * sc).setTranslation(0, S.bigY * sc, 0),
+      { size: 'big', need: 1, far, faceZ: S.t / 2, push: new THREE.Vector3(0, 0, -1), arrowY: 1.1 * sc, scale: sc },
       true,
     );
     const c2 = world.createCollider(
-      RAPIER.ColliderDesc.cuboid(S.smallW / 2, S.smallH / 2, S.t / 2 + 0.02).setTranslation(0, S.smallY, 0).setActiveEvents(STEEL_GROUP_EVENTS),
+      RAPIER.ColliderDesc.cuboid((S.smallW / 2) * sc, (S.smallH / 2) * sc, (S.t / 2 + 0.02) * sc)
+        .setTranslation(0, S.smallY * sc, 0)
+        .setActiveEvents(STEEL_GROUP_EVENTS),
       st.body,
     );
     steelByCollider.set(c2.handle, st);
@@ -912,8 +937,8 @@ function hitSteel(st: Steel, ball: Ball | null) {
   const p = v3(st.body);
   if (st.spin && ball) {
     // Hit below the axle and the big paddle swings back and up; hit the little top paddle and it goes the other way.
-    const lever = p.y - ball.body.translation().y;
-    const punch = Math.min(1.3, Math.max(0.5, ball.prevSpeed / BALL_SPEED)) * (ball.r > BALL_R ? 2 : 1);
+    const lever = (p.y - ball.body.translation().y) / st.scale;
+    const punch = Math.min(1.3, Math.max(0.5, ball.prevSpeed / FEEL_SPEED)) * (ball.r > BALL_R ? 2 : 1);
     st.spin.omega += SPIN_KICK * lever * punch;
   }
   const dist = p.distanceTo(GUN_PIVOT);
@@ -923,7 +948,7 @@ function hitSteel(st: Steel, ball: Ball | null) {
     const bp = v3(ball.body);
     const r = st.body.rotation();
     steelInv.set(r.x, r.y, r.z, r.w).invert();
-    const local = bp.clone().sub(p).applyQuaternion(steelInv);
+    const local = bp.clone().sub(p).applyQuaternion(steelInv).divideScalar(st.scale);
     chipPaint(st.mesh, local, st.size === 'big' ? 0.09 : 0.06, st.faceZ);
     burst(bp, '#fff4c2', 8, 6, 0.08, 10);
     // Steel stops the ball dead and drops it.
@@ -984,9 +1009,9 @@ function stepFalls(dt: number) {
 }
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
-/** How long the sound takes to get back to you. Far steel is stretched to feel like a few hundred yards. */
-function soundDelay(dist: number, far: boolean) {
-  return (dist / 343) * (far ? 7 : 1);
+/** How long the ring takes to get back to you at the speed of sound. */
+function soundDelay(dist: number, _far: boolean) {
+  return dist / 343;
 }
 
 function spunOver(st: Steel) {
@@ -1025,7 +1050,7 @@ function knockDown(st: Steel) {
     return;
   }
   const m = st.body.mass();
-  const top = v3(st.body).add(new THREE.Vector3(0, st.size === 'big' ? IPSC.h * 0.8 : 0, 0));
+  const top = v3(st.body).add(new THREE.Vector3(0, st.size === 'big' ? IPSC.h * 0.8 * st.scale : 0, 0));
   const k = st.size === 'big' ? 2.2 : 3.2;
   st.body.applyImpulseAtPoint({ x: st.push.x * k * m, y: st.push.y * k * m, z: st.push.z * k * m }, { x: top.x, y: top.y, z: top.z }, true);
   finishKnockDown(st);
@@ -1536,21 +1561,68 @@ function dirFrom(yaw: number, pitch: number) {
   return new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
 
-/** Yaw and pitch that put the low arc through the target, so tapping a block aims at it. */
+/** Flies a round the same way the physics does (drag, then gravity, then move, each step)
+ *  and reports its height when it has gone `range` meters across the ground. */
+function flight(origin: THREE.Vector3, dir: THREE.Vector3, range: number) {
+  const p = origin.clone();
+  const v = dir.clone().multiplyScalar(MUZZLE_V);
+  let across = 0;
+  let t = 0;
+  for (let i = 0; i < 600; i++) {
+    const sp = v.length();
+    v.multiplyScalar(1 - DRAG_K * sp * STEP);
+    v.y -= BULLET_G * STEP;
+    const step = Math.hypot(v.x, v.z) * STEP;
+    if (across + step >= range) {
+      const f = (range - across) / step;
+      return { y: p.y + v.y * STEP * f, t: t + STEP * f };
+    }
+    p.addScaledVector(v, STEP);
+    across += step;
+    t += STEP;
+  }
+  return { y: p.y, t };
+}
+
+/** Bore angle above the line of sight that puts the round back on it at the zero distance. */
+const ZERO_PITCH = (() => {
+  let lo = -0.01;
+  let hi = 0.01;
+  const o = new THREE.Vector3(0, -SIGHT_H, 0);
+  for (let i = 0; i < 50; i++) {
+    const m = (lo + hi) / 2;
+    if (flight(o, dirFrom(0, m), ZERO_YARDS * YARD).y < 0) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+})();
+
+/** How far below the crosshair the round lands at a distance, as an angle (radians). */
+const holdCache = new Map<number, number>();
+function holdAngle(yards: number) {
+  let h = holdCache.get(yards);
+  if (h === undefined) {
+    const R = yards * YARD;
+    h = -Math.atan(flight(new THREE.Vector3(0, -SIGHT_H, 0), dirFrom(0, ZERO_PITCH), R).y / R);
+    holdCache.set(yards, h);
+  }
+  return h;
+}
+
+/** Yaw and pitch that put the round through the target, so tapping something aims right at it. */
 function solveAim(t: THREE.Vector3) {
   const d0 = t.clone().sub(GUN_PIVOT);
   let yaw = Math.atan2(-d0.x, -d0.z);
   let pitch = Math.atan2(d0.y, Math.hypot(d0.x, d0.z));
-  for (let i = 0; i < 3; i++) {
-    const m = GUN_PIVOT.clone().addScaledVector(dirFrom(yaw, pitch), BARREL_LEN);
+  for (let i = 0; i < 4; i++) {
+    const dir = dirFrom(yaw, pitch);
+    const m = GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN + BALL_R);
     const dx = t.x - m.x;
     const dz = t.z - m.z;
-    const dist = Math.hypot(dx, dz);
-    const up = t.y - m.y;
-    const v2 = BALL_SPEED * BALL_SPEED;
-    const disc = v2 * v2 - GRAVITY * (GRAVITY * dist * dist + 2 * up * v2);
+    const range = Math.hypot(dx, dz);
     yaw = Math.atan2(-dx, -dz);
-    pitch = disc < 0 ? Math.PI / 4 : Math.atan((v2 - Math.sqrt(disc)) / (GRAVITY * dist));
+    const miss = t.y - flight(m, dir, range).y;
+    pitch += Math.atan2(miss, range);
   }
   return {
     yaw: THREE.MathUtils.clamp(yaw, -0.9, 0.9),
@@ -1574,24 +1646,26 @@ function fire() {
   const mega = booster === 'mega';
   const bomb = booster === 'bomb';
 
+  const sight = scopeMode ? scopeSight() : null;
   for (const off of spread) {
-    const dir = dirFrom(gun.yaw + off, gun.pitch);
     const r = mega ? MEGA_R : BALL_R;
-    const start = GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN + r);
-    const body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(start.x, start.y, start.z)
-        .setLinvel(dir.x * BALL_SPEED, dir.y * BALL_SPEED, dir.z * BALL_SPEED)
-        .setCcdEnabled(true),
-    );
+    // Through the scope the rifle shoots where it's zeroed: on the crosshair at 100 yards,
+    // dropping below it after that. Hold over with the BDC.
+    const dir = sight ? dirFrom(sight.yaw + off, sight.pitch + ZERO_PITCH) : dirFrom(gun.yaw + off, gun.pitch);
+    const start = sight
+      ? sight.eye.clone().add(new THREE.Vector3(0, -SIGHT_H, 0)).addScaledVector(dir, 1.5)
+      : GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN + r);
+    // The physics engine tops out at 400 m/s, so the round flies on its own (flyBalls) and
+    // only becomes a physics body where it strikes, carrying the same punch the cannonball had.
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, start.y, start.z).setCcdEnabled(true));
     const collider = world.createCollider(
       RAPIER.ColliderDesc.ball(r)
-        // An iron ball: about 2.5x a present, so it plows through instead of pinging off.
+        // Heavy for its size: the old cannonball's mass.
         .setDensity(mega ? 14 * (0.55 / MEGA_R) ** 3 : 25 * (0.28 / BALL_R) ** 3)
         .setRestitution(0.08)
         .setFriction(0.4)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
-        .setCollisionGroups((0x0002 << 16) | 0xfffd), // balls never hit each other
+        .setCollisionGroups(0), // touches nothing until it lands
       body,
     );
     const ball: Ball = {
@@ -1603,9 +1677,10 @@ function fire() {
       age: 0,
       slowFor: 0,
       dead: false,
-      prevSpeed: BALL_SPEED,
+      prevSpeed: FEEL_SPEED,
       lastKick: -1,
       battered: new Set(),
+      fly: dir.clone().multiplyScalar(MUZZLE_V),
     };
     ball.mesh.position.copy(start);
     balls.push(ball);
@@ -1632,16 +1707,51 @@ function fire() {
 const tracerDir = new THREE.Vector3();
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
+const BALL_GROUPS = (0x0002 << 16) | 0xfffd; // balls never hit each other
+let castBall: RAPIER.Ball | null = null;
+let castMega: RAPIER.Ball | null = null;
+/** Rounds in flight: drag, gravity, then sweep ahead for anything they'd hit this step.
+ *  Exactly the steps flight() takes, so tapped and scoped aim come out true. */
+function flyBalls() {
+  for (const b of balls) {
+    const v = b.fly;
+    if (b.dead || !v) continue;
+    v.multiplyScalar(1 - DRAG_K * v.length() * STEP);
+    v.y -= BULLET_G * STEP;
+    b.prevSpeed = v.length() * FEEL;
+    const p = b.body.translation();
+    const hit = world.castShape(p, ID_Q, { x: v.x * STEP, y: v.y * STEP, z: v.z * STEP }, b.r > BALL_R ? (castMega ??= new RAPIER.Ball(MEGA_R)) : (castBall ??= new RAPIER.Ball(BALL_R)), 0, 1, true, undefined, BALL_GROUPS, undefined, b.body);
+    if (!hit) {
+      b.body.setTranslation({ x: p.x + v.x * STEP, y: p.y + v.y * STEP, z: p.z + v.z * STEP }, true);
+      continue;
+    }
+    // Strike: stop just short and hand it to the physics at the old cannonball's speed.
+    const t = Math.max(0, hit.time_of_impact - 0.02 / (v.length() * STEP));
+    b.body.setTranslation({ x: p.x + v.x * STEP * t, y: p.y + v.y * STEP * t, z: p.z + v.z * STEP * t }, true);
+    b.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    const feel = v.clone().multiplyScalar(FEEL);
+    b.body.setLinvel({ x: feel.x, y: feel.y, z: feel.z }, true);
+    b.body.collider(0).setCollisionGroups(BALL_GROUPS);
+    b.fly = null;
+  }
+}
+
+/** A ball's velocity, in flight or after. */
+function ballVel(b: Ball) {
+  if (b.fly) return b.fly;
+  const v = b.body.linvel();
+  return new THREE.Vector3(v.x, v.y, v.z);
+}
+
 function updateBalls(dt: number) {
   for (const ball of balls) {
     if (ball.dead) continue;
     ball.age += dt;
     const p = ball.body.translation();
-    const v = ball.body.linvel();
-    const speed = Math.hypot(v.x, v.y, v.z);
+    const speed = ballVel(ball).length();
     ball.slowFor = speed < 0.6 ? ball.slowFor + dt : 0;
     const onGround = p.y < ball.r + 0.08;
-    if (ball.age > 5 || ball.slowFor > 0.6 || onGround || Math.abs(p.x) > 40 || p.z < ROCK_Z - 70) {
+    if (ball.age > 5 || ball.slowFor > 0.6 || onGround || Math.abs(p.x) > 400 || p.z < ROCK_Z - 1200) {
       ball.dead = true;
     }
   }
@@ -1697,7 +1807,7 @@ function farUp() {
 }
 function steelAimPoint(st: Steel) {
   const t = st.body.translation();
-  const up = st.spin ? SPINNER.bigY : st.size === 'big' ? IPSC.h * 0.5 : 0;
+  const up = (st.spin ? SPINNER.bigY : st.size === 'big' ? IPSC.h * 0.5 : 0) * st.scale;
   return new THREE.Vector3(t.x, t.y + up, t.z);
 }
 function syncZoomUi() {
@@ -1716,18 +1826,11 @@ function steelAnchors() {
 }
 
 function scopeAim() {
-  const v = viewSize();
-  aim.target.copy(
-    pick(v.left + v.w / 2, v.top + v.h / 2, [
-      ...blocks.map((b) => b.mesh),
-      ...plates.filter((p) => p.attached).map((p) => p.mesh),
-      ...steels.filter((st) => !st.down).map((st) => st.mesh),
-    // Only the long range steel you're scoped on, and only while it's in the glass.
-    ], farUp().map(steelAimPoint), THREE.MathUtils.degToRad(camera.fov) * 0.6),
-  );
-  const s = solveAim(aim.target);
-  gun.targetYaw = s.yaw;
-  gun.targetPitch = s.pitch;
+  // The cannon just follows the scope; the round flies along the line of sight plus the zero.
+  const sight = scopeSight();
+  gun.targetYaw = sight.yaw;
+  gun.targetPitch = sight.pitch + ZERO_PITCH;
+  aim.target.copy(sight.eye).addScaledVector(dirFrom(sight.yaw, sight.pitch), 100);
   gun.look.set(0, 0);
 }
 function openScope() {
@@ -1764,8 +1867,30 @@ function setZoom(z: number) {
   syncZoomUi();
 }
 /** Show the scope button only while long range targets are up. */
+const bdcMarks = [...document.querySelectorAll<SVGGElement>('#scope .bdc')];
+const reticleEl = document.querySelector<SVGSVGElement>('#scope .scope-reticle')!;
+/** Slide each holdover bar to where the round really lands at its distance, for this zoom. */
+function placeHoldovers() {
+  const px = reticleEl.getBoundingClientRect().height;
+  if (!px) return;
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const unitsPerPx = 200 / px;
+  const viewH = viewSize().h;
+  let last = -99;
+  for (const g of bdcMarks) {
+    const yd = Number(g.dataset.yd);
+    const y = (Math.tan(holdAngle(yd)) / half) * (viewH / 2) * unitsPerPx;
+    g.setAttribute('transform', `translate(0 ${y.toFixed(2)})`);
+    // Labels crowd together at low power; show a bar only when it has room.
+    const room = y - last > 3.6 && y > 2.4;
+    g.style.opacity = room ? '1' : '0';
+    if (room) last = y;
+  }
+}
+
 function updateScopeUi() {
   if (scopeMode && phase !== 'playing') closeScope();
+  if (scopeMode) placeHoldovers();
   // Keep the cannon tracking the crosshair while it glides to a tapped spot.
   if (scopeMode && scopeMoving()) scopeAim();
   const want = phase === 'playing' && (scopeMode || steels.some((st) => st.far && !st.down));
@@ -2351,7 +2476,7 @@ function checkPlateHits() {
   for (const ball of balls) {
     if (ball.dead) continue;
     const b = ball.body.translation();
-    const v = ball.body.linvel();
+    const v = ballVel(ball);
     if (v.z >= 0) continue;
     for (const pl of plates) {
       if (!pl.attached) continue;
@@ -2373,7 +2498,8 @@ function checkPlateHits() {
       const speed = Math.hypot(v.x, v.y, v.z);
       dropPlate(pl, new THREE.Vector3(v.x * 0.12, v.y * 0.12, -Math.min(9, 3 + speed * 0.12)));
       // The ball loses most of its punch on the steel and carries on through.
-      ball.body.setLinvel({ x: v.x * 0.35, y: v.y * 0.35, z: v.z * 0.35 }, true);
+      if (ball.fly) ball.fly.multiplyScalar(0.35);
+      else ball.body.setLinvel({ x: v.x * 0.35, y: v.y * 0.35, z: v.z * 0.35 }, true);
       if (time - ball.lastKick > 0.12) {
         ball.lastKick = time;
         addShake(0.08);
@@ -2405,8 +2531,9 @@ function physicsStep() {
       (b.prevAng ??= new THREE.Vector3()).set(a.x, a.y, a.z);
     }
   }
+  flyBalls();
   for (const b of balls) {
-    if (b.dead) continue;
+    if (b.dead || b.fly) continue;
     const v = b.body.linvel();
     b.prevSpeed = Math.hypot(v.x, v.y, v.z);
   }
@@ -2566,12 +2693,15 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    const v = b.body.linvel();
-    const speed = Math.hypot(v.x, v.y, v.z);
-    b.tracer.visible = speed > 12;
+    const v = ballVel(b);
+    const speed = v.length();
+    b.tracer.visible = speed > 60;
     if (b.tracer.visible) {
       b.tracer.position.set(t.x, t.y, t.z);
-      b.tracer.scale.z = Math.min(2.2, speed * 0.045);
+      // As long as the round travels in a frame, and fat enough to see downrange
+      b.tracer.scale.z = Math.min(20, speed / 60);
+      const w = Math.max(b.r * 0.8, camera.position.distanceTo(b.tracer.position) * 0.0016 / Math.max(1, (scopeMode ? scopeZoom() : 1) * 0.35));
+      b.tracer.scale.x = b.tracer.scale.y = w;
       tracerDir.set(v.x, v.y, v.z).divideScalar(speed);
       b.tracer.quaternion.setFromUnitVectors(Z_AXIS, tracerDir);
     }
@@ -2658,13 +2788,14 @@ void boot();
           const t = p.body.translation();
           return { x: t.x, y: t.y, z: t.z };
         }),
+      ballPos: balls.map((b) => { const t = b.body.translation(); const v = ballVel(b); return [t.x, t.y, t.z, v.length()].map((n) => +n.toFixed(2)); }),
       starSpin: starRigs.length ? starRigs[0].parts[0].body.angvel().z : 0,
       steel: steels
         .filter((st) => !st.down)
         .map((st) => {
           const t = st.body.translation();
           // A spinner's target spot is the middle of its big paddle.
-          const y = st.spin ? t.y + SPINNER.bigY : t.y;
+          const y = steelAimPoint(st).y;
           return { x: t.x, y, z: t.z, size: st.size, far: st.far, hits: st.hits, spin: st.spin ? +st.spin.theta.toFixed(2) : undefined };
         }),
     };
@@ -2680,6 +2811,32 @@ void boot();
     if (zoom !== undefined) setZoom(zoom);
     if (on) openScope();
     else closeScope();
+  },
+  /** Point the scope at a spot, held over for a distance in yards (0 = hold dead on). */
+  scopeHold(x: number, y: number, z: number, yards = 0) {
+    const p = new THREE.Vector3(x, y, z);
+    const eye = scopeSight().eye;
+    const d = Math.hypot(p.x - eye.x, p.z - eye.z);
+    p.y += Math.tan(yards ? holdAngle(yards) : 0) * d;
+    scopeOpen(p);
+  },
+  /** For each long range target: what the line of sight from the scope runs into first. */
+  losCheck() {
+    const eye = scopeSight().eye;
+    return farUp().map((st) => {
+      const tp = steelAimPoint(st);
+      const d = tp.clone().sub(eye);
+      const len = d.length();
+      d.normalize();
+      const hit = world.castRay(new RAPIER.Ray(eye, d), len + 1, true);
+      const c = hit?.collider;
+      const ok = !!c && steelByCollider.get(c.handle) === st;
+      const at = hit ? eye.clone().addScaledVector(d, hit.timeOfImpact) : null;
+      return { yd: Math.round(Math.hypot(tp.x - GUN_PIVOT.x, tp.z - GUN_PIVOT.z) / YARD), x: tp.x, ok, blockedAt: ok || !at ? null : [at.x, at.y, at.z].map((n) => +n.toFixed(1)) };
+    });
+  },
+  holds() {
+    return [100, 200, 300, 400, 500, 600].map((y) => +(holdAngle(y) * 1000).toFixed(2));
   },
   aimPoint() {
     if (scopeMode) scopeAim();

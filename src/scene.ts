@@ -62,9 +62,10 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 export const scene = new THREE.Scene();
 scene.background = tex.skyTexture();
-scene.fog = new THREE.Fog('#c8608a', 70, 190);
+// Thin enough to see down a 600 yard range, still pink at the horizon.
+scene.fog = new THREE.Fog('#c8608a', 110, 1500);
 
-export const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+export const camera = new THREE.PerspectiveCamera(50, 1, 0.15, 3000);
 
 const canvasEl = renderer.domElement;
 
@@ -172,12 +173,16 @@ const camLook = new THREE.Vector3();
 
 // ---- Rifle scope: a narrow view from the camera, 1x to 10x, aimed by dragging.
 export const SCOPE_MIN = 1;
-export const SCOPE_MAX = 10;
+export const SCOPE_MAX = 24;
 const scope = { on: false, blend: 0, zoom: 4, zoomNow: 1, yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
 const scopeLook = new THREE.Vector3();
 const plainLook = new THREE.Vector3();
 function scopeDir(out: THREE.Vector3) {
   return out.set(-Math.sin(scope.yaw) * Math.cos(scope.pitch), Math.sin(scope.pitch), -Math.cos(scope.yaw) * Math.cos(scope.pitch));
+}
+/** Where the scope is looking from, and which way: the rifle's line of sight. */
+export function scopeSight() {
+  return { eye: camPos.clone(), yaw: scope.yaw, pitch: scope.pitch };
 }
 /** Opens the scope pointed at a world point (or straight ahead). */
 export function scopeOpen(target?: THREE.Vector3) {
@@ -274,9 +279,14 @@ scene.add(sunLight, sunLight.target);
 
 // ---------------------------------------------------------------- environment
 
+function sandMap() {
+  const m = tex.sandTexture();
+  m.repeat.multiplyScalar(5);
+  return m;
+}
 const sand = new THREE.Mesh(
-  new THREE.PlaneGeometry(600, 600),
-  toon({ map: tex.sandTexture(), color: '#ffffff' }),
+  new THREE.PlaneGeometry(3000, 3000),
+  toon({ map: sandMap(), color: '#ffffff' }),
 );
 sand.rotation.x = -Math.PI / 2;
 sand.receiveShadow = true;
@@ -286,7 +296,9 @@ const sun = new THREE.Mesh(
   new THREE.PlaneGeometry(70, 70),
   new THREE.MeshBasicMaterial({ map: tex.sunTexture(), transparent: true, fog: false, depthWrite: false }),
 );
-sun.position.set(18, 14, -170);
+// Way out past the end of the range so nothing downrange sits behind it.
+sun.scale.setScalar(9);
+sun.position.set(160, 125, -1530);
 scene.add(sun);
 
 // Banded cliffs with a dusting of snow on top
@@ -317,11 +329,16 @@ const mesaRnd = (() => {
 })();
 for (let i = 0; i < 14; i++) {
   const side = i % 2 === 0 ? -1 : 1;
-  const x = side * (14 + mesaRnd() * 80);
+  const w = 8 + mesaRnd() * 12;
+  // Out of the way of the shooting lane down the middle
+  const x = side * (16 + w + mesaRnd() * 70);
   const z = -70 - mesaRnd() * 80;
-  mesa(x, z, 8 + mesaRnd() * 12, 10 + mesaRnd() * 24, i % 3 === 0 ? '#8e3a74' : '#a8467a');
+  mesa(x, z, w, 10 + mesaRnd() * 24, i % 3 === 0 ? '#8e3a74' : '#a8467a');
 }
-mesa(-4, -150, 22, 18, '#7c3270');
+// The backstop: a big mesa at the far end of the range
+mesa(-10, -800, 120, 80, '#7c3270');
+mesa(150, -700, 70, 95, '#8e3a74');
+mesa(-170, -720, 80, 70, '#a8467a');
 mesa(38, -120, 16, 26, '#8e3a74');
 
 // ---------------------------------------------------------------- Arizona Christmas
@@ -671,10 +688,14 @@ function oneRock(x: number, top: number, z: number, width: number, depth: number
 }
 
 /** Rebuilds the floating rocks so each flat top fits its part of the level. */
-export function setRock(tops: { x: number; y: number; z: number; w: number; d: number }[]) {
+export function setRock(tops: { x: number; y: number; z: number; w: number; d: number; yards?: number }[]) {
   rock.clear();
   for (const b of shadowBlobs.splice(1)) scene.remove(b);
   tops.forEach((t, i) => {
+    if (t.yards) {
+      addBerm(t.x, t.z, t.w, t.d, t.yards);
+      return;
+    }
     oneRock(t.x, t.y, t.z, t.w, t.d);
     const blob = i === 0 ? shadowBlob : shadowBlob.clone();
     if (i > 0) {
@@ -684,6 +705,94 @@ export function setRock(tops: { x: number; y: number; z: number; w: number; d: n
     blob.position.set(t.x, 0.02 + i * 0.002, t.z);
     blob.scale.set(t.w * 0.6, t.d * 0.6, 1);
   });
+}
+
+// Long range: a dirt berm behind the steel and a painted distance sign beside it.
+const bermMat = toon({ color: '#c97f4a' });
+bermMat.userData.shared = true;
+const signWood = toon({ color: '#8a5530' });
+signWood.userData.shared = true;
+export function rangeScale(yards: number) {
+  return Math.max(1, yards / 250);
+}
+function addBerm(x: number, z: number, w: number, d: number, yards: number) {
+  const s = rangeScale(yards);
+  const g = new THREE.Group();
+  // A long low mound with sloped faces
+  const shape = new THREE.Shape();
+  // Low and narrow, so it never hides steel further out
+  const bw = w * 1.1 + 0.4 * s;
+  shape.moveTo(-bw / 2 - 0.6 * s, 0);
+  shape.lineTo(-bw / 2, 1.0 * s);
+  shape.lineTo(bw / 2, 1.0 * s);
+  shape.lineTo(bw / 2 + 0.6 * s, 0);
+  shape.closePath();
+  const berm = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 2.2 * s, bevelEnabled: false }), bermMat);
+  berm.position.set(0, -0.05, -d / 2 - 2.4 * s);
+  g.add(berm);
+  // A flat pad the steel stands on
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6 * s, 0.1, d + 0.4 * s), bermMat);
+  pad.position.y = -0.04;
+  g.add(pad);
+  // Sign on the outside, so it never stands in front of steel further out
+  g.add(rangeSign(yards, (x < 0 ? -1 : 1) * (w / 2 + 1.1 * s), s));
+  g.position.set(x, 0, z);
+  rock.add(g);
+}
+const signCache = new Map<number, THREE.Texture>();
+function signTexture(yards: number) {
+  let t = signCache.get(yards);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f2e3c2';
+  g.fillRect(0, 0, 256, 128);
+  // Weathered plank lines
+  g.strokeStyle = 'rgba(120, 80, 40, 0.25)';
+  g.lineWidth = 2;
+  for (const y of [42, 86]) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(256, y);
+    g.stroke();
+  }
+  g.strokeStyle = '#7a4a24';
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, 246, 118);
+  g.fillStyle = '#b3202e';
+  g.font = '900 74px Arial, Helvetica, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(String(yards), 128, 58);
+  g.fillStyle = '#3b2416';
+  g.font = '800 24px Arial, Helvetica, sans-serif';
+  g.fillText('YARDS', 128, 104);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  signCache.set(yards, t);
+  return t;
+}
+/** A plank sign on two posts, painted with the distance. Origin on the ground. */
+function rangeSign(yards: number, x: number, s: number) {
+  const g = new THREE.Group();
+  const bw = 1.3;
+  const bh = 0.65;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.06), [signWood, signWood, signWood, signWood, toon({ map: signTexture(yards) }), signWood]);
+  board.position.y = 0.95;
+  g.add(board);
+  for (const sx of [-0.45, 0.45]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.3, 0.08), signWood);
+    post.position.set(sx, 0.62, -0.06);
+    g.add(post);
+  }
+  g.rotation.y = -0.12;
+  g.scale.setScalar(s);
+  g.position.x = x;
+  g.traverse((o) => (o.castShadow = true));
+  return g;
 }
 
 // Rope bridges between rocks
@@ -1594,7 +1703,7 @@ export function makeIpscMesh(index: number) {
 }
 
 /** The wooden stand an IPSC steel sits on: two legs and a base. Stays when the steel falls. */
-export function addIpscStand(x: number, y: number, z: number) {
+export function addIpscStand(x: number, y: number, z: number, s = 1) {
   const g = new THREE.Group();
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.5), woodMat);
   base.position.set(0, 0.04, 0);
@@ -1608,6 +1717,7 @@ export function addIpscStand(x: number, y: number, z: number) {
   hinge.position.set(0, IPSC.stand, -0.06);
   g.add(hinge);
   g.traverse((o) => (o.castShadow = true));
+  g.scale.setScalar(s);
   g.position.set(x, y, z);
   rock.add(g);
 }
@@ -1695,7 +1805,7 @@ export function makeSpinnerMesh(index: number) {
 }
 
 /** The spinner's stand: two posts and the axle bar across the top. */
-export function addSpinnerFrame(x: number, y: number, z: number) {
+export function addSpinnerFrame(x: number, y: number, z: number, sc = 1) {
   const S = SPINNER;
   const g = new THREE.Group();
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, S.span + 0.1, 8), frameMat);
@@ -1711,6 +1821,7 @@ export function addSpinnerFrame(x: number, y: number, z: number) {
     g.add(foot);
   }
   g.traverse((o) => (o.castShadow = true));
+  g.scale.setScalar(sc);
   g.position.set(x, y, z);
   rock.add(g);
 }
