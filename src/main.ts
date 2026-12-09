@@ -82,9 +82,9 @@ const GRAVITY = 20;
 /** The game's old cannonball speed. Hits are still judged on this scale so towers
  *  break the way they always have; the round itself flies like a real .223. */
 const FEEL_SPEED = 48;
-// .223 Rem, 55 gr FMJ: 3240 fps at the muzzle, about 1600 fps left at 600 yards.
-const MUZZLE_V = 987;
-const DRAG_K = 0.00125; // per meter, tuned to a G1 BC of about 0.24
+// .223, 75 gr match BTHP loaded hot: 2900 fps at the muzzle, about 1890 fps left at 600 yards.
+const MUZZLE_V = 884;
+const DRAG_K = 0.00077; // per meter, tuned to a G1 BC of about 0.395
 const BULLET_G = 9.81;
 const FEEL = FEEL_SPEED / MUZZLE_V;
 const YARD = 0.9144;
