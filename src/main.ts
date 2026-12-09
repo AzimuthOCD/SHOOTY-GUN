@@ -39,6 +39,7 @@ import {
   addRackFrame,
   makePaddle,
   makeSpinnerMesh,
+  makeTracer,
   addSpinnerFrame,
   SPINNER,
   addTreeFrame,
@@ -78,8 +79,9 @@ import { BUILD_ID, latestBuild, reloadInto } from './update';
 
 const GRAVITY = 20;
 const BALL_SPEED = 48;
-const BALL_R = 0.28;
-const MEGA_R = 0.55;
+// A small, heavy round. Same momentum as the old cannonball, a fraction of the size.
+const BALL_R = 0.1;
+const MEGA_R = 0.2;
 // Just enough to swallow a double-registered tap; you can fire as fast as you tap.
 const FIRE_COOLDOWN = 0.04;
 const RAPID_COOLDOWN = 0.07;
@@ -229,6 +231,7 @@ interface Ball {
   lastKick: number;
   /** Blocks this ball has already dented: a ball rattling against one block is one hit. */
   battered: Set<object>;
+  tracer: THREE.Mesh;
 }
 
 interface PendingBlast {
@@ -327,6 +330,8 @@ interface Steel {
   arrowY: number;
   /** A spinner swings on its axle instead of falling over. theta is about x, 0 hanging down. */
   spin?: { theta: number; omega: number; done: boolean };
+  /** Plates and paddles swing back on a hinge and stay there. */
+  fall?: { theta: number; omega: number; target: number; pivot: THREE.Vector3; off: THREE.Vector3; rests: number; done: boolean };
 }
 let steels: Steel[] = [];
 const steelByCollider = new Map<number, Steel>();
@@ -449,6 +454,7 @@ function clearWorld() {
   for (const b of balls) {
     world.removeRigidBody(b.body);
     disposeMesh(b.mesh);
+    disposeMesh(b.tracer);
   }
   for (const br of ropeBridges) {
     for (const sl of br.slats) {
@@ -911,7 +917,7 @@ function hitSteel(st: Steel, ball: Ball | null) {
     st.spin.omega += SPIN_KICK * lever * punch;
   }
   const dist = p.distanceTo(GUN_PIVOT);
-  sfx.gong(st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1));
+  sfx.gong(st.spin ? 'spinner' : st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1), soundDelay(dist, st.far));
   if (ball) {
     // Chip the paint where the ball struck.
     const bp = v3(ball.body);
@@ -950,6 +956,39 @@ function stepSpinners(dt: number) {
   }
 }
 
+/** Swing knocked plates and paddles back on their hinges, with a little bounce off the stop. */
+function stepFalls(dt: number) {
+  for (const st of steels) {
+    const f = st.fall;
+    if (!f || f.done) continue;
+    const sgn = Math.sign(f.target);
+    f.omega += sgn * 34 * dt;
+    f.theta += f.omega * dt;
+    if (f.theta * sgn >= f.target * sgn) {
+      f.theta = f.target;
+      if (Math.abs(f.omega) > 2.5 && f.rests < 3) {
+        const d = v3(st.body).distanceTo(GUN_PIVOT);
+        sfx.steelFall(st.size, soundDelay(d, st.far), f.rests === 0 ? 1 : 0.35);
+        f.omega = -f.omega * 0.28;
+        f.rests++;
+      } else {
+        f.omega = 0;
+        f.done = true;
+      }
+    }
+    const q = new THREE.Quaternion().setFromAxisAngle(X_AXIS, f.theta);
+    const pos = f.off.clone().applyQuaternion(q).add(f.pivot);
+    st.body.setNextKinematicTranslation({ x: pos.x, y: pos.y, z: pos.z });
+    st.body.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+  }
+}
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
+/** How long the sound takes to get back to you. Far steel is stretched to feel like a few hundred yards. */
+function soundDelay(dist: number, far: boolean) {
+  return (dist / 343) * (far ? 7 : 1);
+}
+
 function spunOver(st: Steel) {
   st.spin!.done = true;
   st.down = true;
@@ -967,12 +1006,32 @@ function spunOver(st: Steel) {
 function knockDown(st: Steel) {
   if (st.down) return;
   st.down = true;
-  st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  const dist = v3(st.body).distanceTo(GUN_PIVOT);
+  if (st.size !== 'big') {
+    // Plates and paddles hinge back and lie there, still on the rack or tree.
+    const c = v3(st.body);
+    const plate = st.size === 'plate';
+    const half = plate ? RACK_R : PADDLE.h / 2;
+    const off = new THREE.Vector3(0, plate ? half : -half, 0);
+    st.fall = { theta: 0, omega: 0, target: plate ? -1.32 : 1.25, pivot: c.clone().sub(off), off, rests: 0, done: false };
+    st.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  } else {
+    st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    // The silhouette slaps down onto the rock a moment later.
+    sfx.steelFall('big', soundDelay(dist, st.far) + 0.5);
+  }
+  if (st.fall) {
+    finishKnockDown(st);
+    return;
+  }
   const m = st.body.mass();
   const top = v3(st.body).add(new THREE.Vector3(0, st.size === 'big' ? IPSC.h * 0.8 : 0, 0));
   const k = st.size === 'big' ? 2.2 : 3.2;
   st.body.applyImpulseAtPoint({ x: st.push.x * k * m, y: st.push.y * k * m, z: st.push.z * k * m }, { x: top.x, y: top.y, z: top.z }, true);
-  if (st.size !== 'big') st.body.setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }, true);
+  finishKnockDown(st);
+}
+
+function finishKnockDown(st: Steel) {
   if (st.arrow) {
     disposeMesh(st.arrow);
     st.arrow = null;
@@ -1528,7 +1587,7 @@ function fire() {
     const collider = world.createCollider(
       RAPIER.ColliderDesc.ball(r)
         // An iron ball: about 2.5x a present, so it plows through instead of pinging off.
-        .setDensity(mega ? 14 : 25)
+        .setDensity(mega ? 14 * (0.55 / MEGA_R) ** 3 : 25 * (0.28 / BALL_R) ** 3)
         .setRestitution(0.08)
         .setFriction(0.4)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
@@ -1538,6 +1597,7 @@ function fire() {
     const ball: Ball = {
       body,
       mesh: makeBallMesh(r, bomb),
+      tracer: makeTracer(r),
       r,
       bomb,
       age: 0,
@@ -1569,6 +1629,9 @@ function fire() {
   updateHud();
 }
 
+const tracerDir = new THREE.Vector3();
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
 function updateBalls(dt: number) {
   for (const ball of balls) {
     if (ball.dead) continue;
@@ -1587,6 +1650,7 @@ function updateBalls(dt: number) {
     for (const [h, b] of ballByCollider) if (b === ball) ballByCollider.delete(h);
     world.removeRigidBody(ball.body);
     disposeMesh(ball.mesh);
+    disposeMesh(ball.tracer);
   }
   balls = balls.filter((b) => !b.dead);
 }
@@ -2338,6 +2402,7 @@ function physicsStep() {
     b.prevSpeed = Math.hypot(v.x, v.y, v.z);
   }
   stepSpinners(STEP);
+  stepFalls(STEP);
   world.step(events);
   handleCollisions();
 }
@@ -2492,6 +2557,15 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+    const v = b.body.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    b.tracer.visible = speed > 12;
+    if (b.tracer.visible) {
+      b.tracer.position.set(t.x, t.y, t.z);
+      b.tracer.scale.z = Math.min(2.2, speed * 0.045);
+      tracerDir.set(v.x, v.y, v.z).divideScalar(speed);
+      b.tracer.quaternion.setFromUnitVectors(Z_AXIS, tracerDir);
+    }
   }
   for (const rb of rubble) {
     if (rb.body.isSleeping()) continue;

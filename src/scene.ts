@@ -993,6 +993,19 @@ const sparkGeo = new THREE.SphereGeometry(0.2, 8, 8);
 const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffd23f' });
 sparkMat.userData.shared = true;
 
+// A bright streak behind a ball in flight so a little round is still easy to follow.
+const tracerGeo = new THREE.CylinderGeometry(1, 0.15, 1, 6, 1, true);
+tracerGeo.rotateX(Math.PI / 2);
+tracerGeo.translate(0, 0, -0.5);
+const tracerMat = new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
+tracerMat.userData.shared = true;
+export function makeTracer(r: number) {
+  const m = new THREE.Mesh(tracerGeo, tracerMat);
+  m.scale.set(r * 0.8, r * 0.8, 1);
+  scene.add(m);
+  return m;
+}
+
 export function makeBallMesh(r: number, bomb: boolean) {
   const mesh = new THREE.Mesh(ballGeo, bomb ? bombMat : ironMat);
   mesh.scale.setScalar(r);

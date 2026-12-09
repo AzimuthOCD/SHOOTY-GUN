@@ -163,28 +163,34 @@ function grit(v: number, freq: number, count: number, spread: number) {
 }
 
 export const sfx = {
-  /** Cannon: a sharp crack, a deep boom, a rush of smoke, then the canyon echoing it back. */
+  /** A 9mm pistol outdoors: a few milliseconds of hard blast, the ground bouncing it
+   *  back right behind it, a short punch of body, then the berms and canyon answering. */
   shoot() {
-    const k = vary(1, 0.04);
-    hiss(0.035, 'highpass', 2600 * k, 1500, 0.7, 0.55);
-    heavy(() => {
-      tone(68 * k, 32, 0.55, 'sine', 0.95);
-      tone(150 * k, 55, 0.16, 'triangle', 0.45);
-      hiss(0.7, 'lowpass', 1600 * k, 70, 0.8, 0.55, 0, 0.3);
-    });
-    hiss(0.5, 'lowpass', 500, 70, 0.7, 0.12, 0.3, 0.6);
-    hiss(0.5, 'lowpass', 380, 60, 0.7, 0.06, 0.62, 0.6);
+    const k = vary(1, 0.05);
+    // The blast itself: broadband, loudest around 0.5 to 2 kHz, over in a handful of ms
+    hiss(0.012, 'highpass', 900 * k, 700, 0.5, 0.95);
+    hiss(0.03, 'bandpass', 1300 * k, 800, 0.7, 0.8);
+    // Ground reflection a few ms later
+    hiss(0.014, 'bandpass', 1700 * k, 1000, 0.8, 0.45, 0.006);
+    // A little chest thump, much less than a rifle or a cannon
+    heavy(() => tone(170 * k, 70, 0.07, 'sine', 0.5));
+    // The crack hanging in the air, then the berm and the canyon wall slapping it back
+    hiss(0.22, 'bandpass', 900, 300, 0.6, 0.16, 0.01, 0.7);
+    hiss(0.12, 'bandpass', 800, 400, 0.8, 0.07, 0.11, 0.6);
+    hiss(0.18, 'lowpass', 650, 200, 0.7, 0.05, 0.38, 0.7);
   },
-  /** Mega ball: the same cannon, bigger bore, more powder. */
+  /** Mega round: a big-bore magnum, deeper and with more push. */
   bigShoot() {
-    hiss(0.05, 'highpass', 2000, 1100, 0.7, 0.7);
+    hiss(0.016, 'highpass', 700, 500, 0.5, 1);
+    hiss(0.05, 'bandpass', 900, 500, 0.7, 0.9);
+    hiss(0.018, 'bandpass', 1300, 800, 0.8, 0.5, 0.007);
     heavy(() => {
-      tone(52, 24, 0.9, 'sine', 1);
-      tone(110, 40, 0.3, 'triangle', 0.55);
-      hiss(1.1, 'lowpass', 1300, 50, 0.8, 0.75, 0, 0.35);
+      tone(110, 45, 0.16, 'sine', 0.8);
+      hiss(0.2, 'lowpass', 1400, 120, 0.8, 0.5, 0, 0.3);
     });
-    hiss(0.8, 'lowpass', 420, 50, 0.7, 0.2, 0.34, 0.6);
-    hiss(0.8, 'lowpass', 300, 45, 0.7, 0.1, 0.7, 0.6);
+    hiss(0.3, 'bandpass', 700, 250, 0.6, 0.2, 0.01, 0.7);
+    hiss(0.2, 'lowpass', 600, 150, 0.7, 0.1, 0.14, 0.6);
+    hiss(0.25, 'lowpass', 500, 150, 0.7, 0.06, 0.45, 0.7);
   },
   /** Something getting hit, by a ball or by another piece. Every material has its own sound. */
   hit(strength = 1, mat: HitMaterial = 'wood') {
@@ -258,25 +264,37 @@ export const sfx = {
     }
   },
   /** A piece knocked off for good: a springy bubble pop. */
-  /** A cannonball on steel: a loud whack, then the plate rings like a gong.
-   *  Bigger steel rings lower and longer. `far` (0 to 1) arrives late and softer. */
-  gong(size: 'big' | 'plate' | 'paddle' = 'big', far = 0) {
-    const base = size === 'big' ? 360 : size === 'plate' ? 640 : 860;
-    const ring = size === 'big' ? 2.6 : size === 'plate' ? 1.7 : 1.3;
+  /** A round on steel: the bright "ting" of hardened plate. A tiny smack, then inharmonic
+   *  plate modes ringing out, two of them close enough to beat. Smaller steel rings higher.
+   *  `far` (0 to 1) softens it; `delay` is the time the sound takes to come back. */
+  gong(size: 'big' | 'plate' | 'paddle' | 'spinner' = 'big', far = 0, delay = 0) {
+    const base = size === 'big' ? 820 : size === 'spinner' ? 1050 : size === 'plate' ? 1500 : 1750;
+    const ring = size === 'big' ? 1.3 : size === 'spinner' ? 1.1 : 0.9;
     const f = vary(base, 0.04);
-    const v = 1 - far * 0.45;
-    const delay = far * 0.16;
-    const wet = 0.35 + far * 0.45;
-    // The smack of the ball landing
-    hiss(0.05, 'highpass', 2600, 1600, 0.8, 0.6 * v, delay);
-    heavy(() => tone(f * 0.5, f * 0.45, 0.12, 'triangle', 0.35 * v, delay));
-    // Inharmonic partials of a struck plate, the low ones ringing longest.
-    // Two close fundamentals beat against each other the way real steel wobbles.
-    tone(f, f * 0.995, ring, 'sine', 0.34 * v, delay, wet);
-    tone(f * 1.012, f * 1.005, ring * 0.9, 'sine', 0.2 * v, delay, wet);
-    tone(f * 2.32, f * 2.3, ring * 0.6, 'sine', 0.16 * v, delay, wet);
-    tone(f * 4.25, f * 4.2, ring * 0.35, 'sine', 0.1 * v, delay, wet);
-    tone(f * 6.8, f * 6.7, ring * 0.18, 'sine', 0.06 * v, delay);
+    const v = 1 - far * 0.4;
+    const wet = 0.3 + far * 0.5;
+    // Lead on steel: a hard, short tick before the ring
+    hiss(0.008, 'highpass', 4000, 3000, 0.7, 0.55 * v, delay);
+    hiss(0.03, 'bandpass', f * 1.8, f * 1.5, 1.5, 0.3 * v, delay);
+    // Plate modes. The fundamental rings longest; the upper ones sparkle and die fast.
+    tone(f, f * 0.997, ring, 'sine', 0.3 * v, delay, wet);
+    tone(f * 1.009, f * 1.006, ring * 0.85, 'sine', 0.18 * v, delay, wet);
+    tone(f * 1.59, f * 1.585, ring * 0.6, 'sine', 0.16 * v, delay, wet);
+    tone(f * 2.14, f * 2.13, ring * 0.45, 'sine', 0.12 * v, delay, wet);
+    tone(f * 2.92, f * 2.9, ring * 0.3, 'sine', 0.08 * v, delay);
+    tone(f * 4.1, f * 4.05, ring * 0.16, 'sine', 0.05 * v, delay);
+  },
+  /** Knocked steel landing: a dull clunk against the stop or the rock, a short choked ring, a rattle. */
+  steelFall(size: 'big' | 'plate' | 'paddle' = 'big', delay = 0, strength = 1) {
+    const v = strength;
+    const f = vary(size === 'big' ? 210 : size === 'plate' ? 380 : 440, 0.06);
+    heavy(() => tone(f * 0.5, f * 0.35, 0.1, 'triangle', 0.4 * v, delay));
+    hiss(0.05, 'bandpass', vary(1100), 600, 1.2, 0.45 * v, delay);
+    // Steel touching steel: it rings, but it's damped by whatever it's lying on
+    tone(f * 3.1, f * 3.08, 0.22, 'sine', 0.12 * v, delay, 0.3);
+    tone(f * 5.3, f * 5.25, 0.14, 'sine', 0.07 * v, delay, 0.3);
+    // The plate chattering against its stop
+    for (let i = 0; i < 3; i++) hiss(0.015, 'bandpass', vary(2400, 0.2), 1800, 3, 0.18 * v * (1 - i * 0.25), delay + 0.03 + i * 0.028);
   },
   pop() {
     const f = vary(520, 0.15);
