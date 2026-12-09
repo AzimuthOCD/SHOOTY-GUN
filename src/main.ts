@@ -1665,6 +1665,8 @@ function setAimFromPointer(e: PointerEvent) {
       e.clientX,
       e.clientY,
       [...blocks.map((b) => b.mesh), ...plates.filter((p) => p.attached).map((p) => p.mesh), ...steels.filter((st) => !st.down).map((st) => st.mesh)],
+      steelAnchors(),
+      0.06,
     ),
   );
   const s = solveAim(aim.target);
@@ -1695,7 +1697,8 @@ function farUp() {
 }
 function steelAimPoint(st: Steel) {
   const t = st.body.translation();
-  return new THREE.Vector3(t.x, t.y + (st.size === 'big' ? IPSC.h * 0.5 : 0), t.z);
+  const up = st.spin ? SPINNER.bigY : st.size === 'big' ? IPSC.h * 0.5 : 0;
+  return new THREE.Vector3(t.x, t.y + up, t.z);
 }
 function syncZoomUi() {
   const z = scopeZoom();
@@ -1707,6 +1710,11 @@ function syncZoomUi() {
   zoomTrack.setAttribute('aria-valuetext', `${z.toFixed(1)} power`);
 }
 /** Swing the gun to wherever the crosshair sits. */
+/** Where each standing steel target sits, so aim beside one stays at its distance. */
+function steelAnchors() {
+  return steels.filter((st) => !st.down).map((st) => steelAimPoint(st));
+}
+
 function scopeAim() {
   const v = viewSize();
   aim.target.copy(
@@ -1714,7 +1722,7 @@ function scopeAim() {
       ...blocks.map((b) => b.mesh),
       ...plates.filter((p) => p.attached).map((p) => p.mesh),
       ...steels.filter((st) => !st.down).map((st) => st.mesh),
-    ]),
+    ], steelAnchors(), 0.25),
   );
   const s = solveAim(aim.target);
   gun.targetYaw = s.yaw;
@@ -2671,6 +2679,10 @@ void boot();
     if (zoom !== undefined) setZoom(zoom);
     if (on) openScope();
     else closeScope();
+  },
+  aimPoint() {
+    if (scopeMode) scopeAim();
+    return { x: aim.target.x, y: aim.target.y, z: aim.target.z };
   },
   scopeFire() {
     scopeAim();

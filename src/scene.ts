@@ -1295,11 +1295,31 @@ const ndc = new THREE.Vector2();
 const towerPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -ROCK_Z);
 
 /** Finds what the player tapped: a block face if any, otherwise a point level with the tower. */
-export function pick(clientX: number, clientY: number, targets: THREE.Object3D[]): THREE.Vector3 {
+export function pick(clientX: number, clientY: number, targets: THREE.Object3D[], anchors: THREE.Vector3[] = [], maxAngle = 0): THREE.Vector3 {
   const v = viewSize();
   ndc.set(((clientX - v.left) / v.w) * 2 - 1, -((clientY - v.top) / v.h) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects([...targets, ...rock.children], true);
+  // Aiming into the gap beside a target (leading a spinner, holding off a plate) shouldn't
+  // send the aim out to whatever is behind it. Hold the aim at the depth of the target nearest the ray.
+  let near: THREE.Vector3 | null = null;
+  let best = maxAngle;
+  for (const a of anchors) {
+    const ang = raycaster.ray.direction.angleTo(a.clone().sub(raycaster.ray.origin));
+    if (ang < best) {
+      best = ang;
+      near = a;
+    }
+  }
+  if (near) {
+    const depth = near.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+    if (!hits.length || hits[0].distance > depth + 1.5) {
+      const n = raycaster.ray.direction.clone().setY(0).normalize();
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, near);
+      const q = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, q)) return q;
+    }
+  }
   if (hits.length) return hits[0].point.clone();
   const p = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(towerPlane, p)) return p;
