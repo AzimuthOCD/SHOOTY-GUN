@@ -1722,7 +1722,8 @@ function scopeAim() {
       ...blocks.map((b) => b.mesh),
       ...plates.filter((p) => p.attached).map((p) => p.mesh),
       ...steels.filter((st) => !st.down).map((st) => st.mesh),
-    ], steelAnchors(), 0.25),
+    // Only the long range steel you're scoped on, and only while it's in the glass.
+    ], farUp().map(steelAimPoint), THREE.MathUtils.degToRad(camera.fov) * 0.6),
   );
   const s = solveAim(aim.target);
   gun.targetYaw = s.yaw;
