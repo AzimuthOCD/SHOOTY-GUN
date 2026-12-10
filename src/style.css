@@ -736,6 +736,29 @@ html.mq-w600 .hud-update {
   paint-order: stroke fill;
   pointer-events: none;
 }
+.wind-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: #fff6e6;
+  border: 3px solid #3b1f4f;
+  color: #3b1f4f;
+  pointer-events: none;
+}
+.wind-pill.hidden {
+  display: none;
+}
+.wind-arrow {
+  display: inline-block;
+  color: #2a8bd6;
+  transition: transform 0.4s;
+}
+.wind-unit {
+  font-size: 12px;
+}
 .gate-card {
   gap: 10px;
 }

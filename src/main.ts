@@ -42,6 +42,7 @@ import {
   makeTracer,
   scopeSight,
   rangeScale,
+  blowFlags,
   addSpinnerFrame,
   SPINNER,
   addTreeFrame,
@@ -771,6 +772,7 @@ function buildLevel(index: number) {
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
 
+  pickWind(index, tops.some((t) => t.yards));
   totalBlocks = blocks.filter(isTarget).length + plates.length + steels.length;
   // Frame the camera on everything in the level, except the long-range rocks way downrange.
   const frame = new THREE.Box3();
@@ -788,15 +790,18 @@ function buildLevel(index: number) {
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
   // Each extra rock is more aiming, so a couple more shots for each.
   const perBlock = tops.length > 1 ? 0.4 : 0.3;
-  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 4)) + (tops.length - 1) * 2;
-  // The deeper you get, the less slack: from level 11 a little less ammo each level,
-  // down to three quarters. Puzzles, steel and spinners set their own.
-  if (!steels.length && !def.star) ammo = Math.ceil(ammo * (1 - THREE.MathUtils.clamp((index - 10) * 0.01, 0, 0.25)));
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 2)) + (tops.length - 1) * 2;
+  // The deeper you get, the less slack: from level 7 less ammo each level, down to
+  // about two thirds. Puzzles, steel and spinners set their own.
+  if (!steels.length && !def.star) ammo = Math.ceil(ammo * (1 - THREE.MathUtils.clamp((index - 6) * 0.015, 0, 0.35)));
   // Puzzles: the ammo is the puzzle. No cushion.
   if (def.exact) ammo = def.ammo;
-  // Steel stages: every hit it takes, plus some misses.
-  const steelHits = steels.reduce((n, st) => n + st.need, 0) + plates.length;
-  if (steels.length) ammo = Math.max(ammo, Math.ceil(steelHits * 1.35) + 4);
+  // Steel stages: every hit it takes (three fast ones for a spinner), a few spare, plus
+  // a little for any blocks on the stage.
+  if (steels.length) {
+    const steelHits = steels.reduce((n, st) => n + (st.spin ? 3 : st.need), 0) + plates.length;
+    ammo = Math.ceil(steelHits * 1.2) + 2 + Math.ceil(blocks.filter(isTarget).length * 0.35);
+  }
   startAmmo = ammo;
   cleared = 0;
   pendingBooster = null;
@@ -1563,25 +1568,80 @@ function dirFrom(yaw: number, pitch: number) {
 
 /** Flies a round the same way the physics does (drag, then gravity, then move, each step)
  *  and reports its height when it has gone `range` meters across the ground. */
-function flight(origin: THREE.Vector3, dir: THREE.Vector3, range: number) {
+function flight(origin: THREE.Vector3, dir: THREE.Vector3, range: number, windX = 0) {
   const p = origin.clone();
   const v = dir.clone().multiplyScalar(MUZZLE_V);
   let across = 0;
   let t = 0;
   for (let i = 0; i < 600; i++) {
-    const sp = v.length();
-    v.multiplyScalar(1 - DRAG_K * sp * STEP);
+    airDrag(v, windX);
     v.y -= BULLET_G * STEP;
     const step = Math.hypot(v.x, v.z) * STEP;
     if (across + step >= range) {
       const f = (range - across) / step;
-      return { y: p.y + v.y * STEP * f, t: t + STEP * f };
+      return { y: p.y + v.y * STEP * f, x: p.x + v.x * STEP * f, t: t + STEP * f };
     }
     p.addScaledVector(v, STEP);
     across += step;
     t += STEP;
   }
-  return { y: p.y, t };
+  return { y: p.y, x: p.x, t };
+}
+
+/** One step of air drag. The air itself moves with the wind, so a crosswind pushes the round sideways. */
+function airDrag(v: THREE.Vector3, windX: number) {
+  const rx = v.x - windX;
+  const k = DRAG_K * Math.hypot(rx, v.y, v.z) * STEP;
+  v.x -= k * rx;
+  v.y -= k * v.y;
+  v.z -= k * v.z;
+}
+
+/** How far a steady crosswind of `mph` moves the round at a distance, as an angle (radians). */
+const driftCache = new Map<string, number>();
+function driftAngle(yards: number, mph: number) {
+  const key = `${yards}:${mph}`;
+  let d = driftCache.get(key);
+  if (d === undefined) {
+    const R = yards * YARD;
+    d = Math.atan(flight(new THREE.Vector3(0, -SIGHT_H, 0), dirFrom(0, ZERO_PITCH), R, mph * MPH).x / R);
+    driftCache.set(key, d);
+  }
+  return d;
+}
+
+// ---- Wind. Each long range level gets its own breeze, and it gusts.
+const MPH = 0.44704;
+let windBase = 0; // m/s, plus blows toward +x (left to right)
+let wind = 0;
+const windEl = document.getElementById('wind') as HTMLElement;
+const windVal = document.getElementById('wind-val') as HTMLElement;
+const windArrow = document.getElementById('wind-arrow') as HTMLElement;
+let windShown = -1;
+function pickWind(index: number, hasRange: boolean) {
+  if (!hasRange) {
+    windBase = 0;
+    return;
+  }
+  // Same breeze every time you play a level, stiffer deeper in
+  let seed = (index + 1) * 2654435761;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) & 0xffff) / 0xffff;
+  rnd();
+  const mph = 3 + rnd() * (5 + Math.min(7, index * 0.12));
+  windBase = (rnd() < 0.5 ? -1 : 1) * mph * MPH;
+}
+function updateWind() {
+  wind = windBase * (1 + 0.28 * Math.sin(time * 0.31) + 0.14 * Math.sin(time * 1.27 + 1));
+  blowFlags(wind, time);
+  const show = phase === 'playing' && windBase !== 0;
+  windEl.classList.toggle('hidden', !show);
+  const mph = Math.round(Math.abs(wind) / MPH);
+  if (show && mph !== windShown) {
+    windShown = mph;
+    windVal.textContent = String(mph);
+    windArrow.style.transform = wind < 0 ? 'scaleX(-1)' : '';
+    windEl.setAttribute('aria-label', `Wind ${mph} miles per hour, blowing ${wind < 0 ? 'right to left' : 'left to right'}`);
+  }
 }
 
 /** Bore angle above the line of sight that puts the round back on it at the zero distance. */
@@ -1716,7 +1776,7 @@ function flyBalls() {
   for (const b of balls) {
     const v = b.fly;
     if (b.dead || !v) continue;
-    v.multiplyScalar(1 - DRAG_K * v.length() * STEP);
+    airDrag(v, wind);
     v.y -= BULLET_G * STEP;
     b.prevSpeed = v.length() * FEEL;
     const p = b.body.translation();
@@ -1881,6 +1941,17 @@ function placeHoldovers() {
     const yd = Number(g.dataset.yd);
     const y = (Math.tan(holdAngle(yd)) / half) * (viewH / 2) * unitsPerPx;
     g.setAttribute('transform', `translate(0 ${y.toFixed(2)})`);
+    // Wind dots: the drift for a 5 and a 10 mph full-value crosswind at this distance
+    const toUnits = (ang: number) => (Math.tan(ang) / half) * (viewH / 2) * unitsPerPx;
+    const a = toUnits(driftAngle(yd, 5));
+    const b = toUnits(driftAngle(yd, 10));
+    const dots = g.querySelectorAll('circle');
+    [a, -a, b, -b].forEach((cx, i) => {
+      dots[i]?.setAttribute('cx', cx.toFixed(2));
+      // Too close to call at low power: they'd sit on the bar itself
+      dots[i]?.setAttribute('opacity', Math.abs(cx) > 3.8 ? '1' : '0');
+    });
+    g.querySelector('text')?.setAttribute('x', (Math.max(3, b) + 2.6).toFixed(2));
     // Labels crowd together at low power; show a bar only when it has room.
     const room = y - last > 3.6 && y > 2.4;
     g.style.opacity = room ? '1' : '0';
@@ -2545,6 +2616,7 @@ function physicsStep() {
 
 function step(dt: number) {
   time += dt;
+  updateWind();
   const simulate = phase === 'playing' || phase === 'won' || phase === 'lost' || phase === 'title';
 
   if (simulate) {
@@ -2834,6 +2906,16 @@ void boot();
       const at = hit ? eye.clone().addScaledVector(d, hit.timeOfImpact) : null;
       return { yd: Math.round(Math.hypot(tp.x - GUN_PIVOT.x, tp.z - GUN_PIVOT.z) / YARD), x: tp.x, ok, blockedAt: ok || !at ? null : [at.x, at.y, at.z].map((n) => +n.toFixed(1)) };
     });
+  },
+  /** Meters to aim upwind of a target at `yards` for the wind blowing right now. */
+  windHold(yards: number, dist: number) {
+    return -Math.tan(driftAngle(yards, wind / MPH)) * dist;
+  },
+  setWind(mph: number) {
+    windBase = mph * MPH;
+  },
+  wind() {
+    return +(wind / MPH).toFixed(1);
   },
   holds() {
     return [100, 200, 300, 400, 500, 600].map((y) => +(holdAngle(y) * 1000).toFixed(2));

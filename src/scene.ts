@@ -177,12 +177,25 @@ export const SCOPE_MAX = 24;
 const scope = { on: false, blend: 0, zoom: 4, zoomNow: 1, yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
 const scopeLook = new THREE.Vector3();
 const plainLook = new THREE.Vector3();
+/** Nobody holds a rifle perfectly still: a slow wander of about 2 MOA that the scope magnifies. */
+let swayClock = 0;
+const sway = { yaw: 0, pitch: 0 };
+const SWAY = 0.0006;
+function updateSway(dt: number) {
+  swayClock += dt;
+  const t = swayClock;
+  const a = SWAY * scope.blend;
+  sway.yaw = a * (Math.sin(t * 0.83) * 0.65 + Math.sin(t * 2.1 + 1.3) * 0.35);
+  sway.pitch = a * (Math.sin(t * 1.17 + 2) * 0.6 + Math.sin(t * 2.7) * 0.4);
+}
 function scopeDir(out: THREE.Vector3) {
-  return out.set(-Math.sin(scope.yaw) * Math.cos(scope.pitch), Math.sin(scope.pitch), -Math.cos(scope.yaw) * Math.cos(scope.pitch));
+  const yaw = scope.yaw + sway.yaw;
+  const pitch = scope.pitch + sway.pitch;
+  return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
 /** Where the scope is looking from, and which way: the rifle's line of sight. */
 export function scopeSight() {
-  return { eye: camPos.clone(), yaw: scope.yaw, pitch: scope.pitch };
+  return { eye: camPos.clone(), yaw: scope.yaw + sway.yaw, pitch: scope.pitch + sway.pitch };
 }
 /** Opens the scope pointed at a world point (or straight ahead). */
 export function scopeOpen(target?: THREE.Vector3) {
@@ -246,6 +259,7 @@ export function updateCamera(dt: number) {
     scope.yaw += (scope.yawT - scope.yaw) * g;
     scope.pitch += (scope.pitchT - scope.pitch) * g;
   }
+  updateSway(dt);
   if (scope.blend > 0) {
     // Swing from the normal view to the scope's line of sight.
     const t = scope.blend * scope.blend * (3 - 2 * scope.blend);
@@ -690,6 +704,7 @@ function oneRock(x: number, top: number, z: number, width: number, depth: number
 /** Rebuilds the floating rocks so each flat top fits its part of the level. */
 export function setRock(tops: { x: number; y: number; z: number; w: number; d: number; yards?: number }[]) {
   rock.clear();
+  windFlags.length = 0;
   for (const b of shadowBlobs.splice(1)) scene.remove(b);
   tops.forEach((t, i) => {
     if (t.yards) {
@@ -713,7 +728,7 @@ bermMat.userData.shared = true;
 const signWood = toon({ color: '#8a5530' });
 signWood.userData.shared = true;
 export function rangeScale(yards: number) {
-  return Math.max(1, yards / 250);
+  return Math.max(1, yards / 400);
 }
 function addBerm(x: number, z: number, w: number, d: number, yards: number) {
   const s = rangeScale(yards);
@@ -775,6 +790,26 @@ function signTexture(yards: number) {
   signCache.set(yards, t);
   return t;
 }
+const flagGeo = (() => {
+  // A long triangle streaming out along +x from the pole
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, -0.32, 0, 0.9, -0.16, 0], 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const flagMat = new THREE.MeshBasicMaterial({ color: '#ff3b3b', side: THREE.DoubleSide });
+flagMat.userData.shared = true;
+const windFlags: THREE.Group[] = [];
+/** Blow the range flags: `wind` in m/s, plus is toward +x. Limp when calm, straight out in a stiff breeze. */
+export function blowFlags(wind: number, time: number) {
+  const k = Math.min(1, Math.abs(wind) / 5);
+  windFlags.forEach((f, i) => {
+    f.rotation.y = wind >= 0 ? 0 : Math.PI;
+    f.rotation.z = -(1 - k) * 1.35 + Math.sin(time * (5 + k * 6) + i) * (0.06 + 0.1 * k);
+    f.rotation.x = Math.sin(time * 3.1 + i * 1.7) * 0.25 * k;
+  });
+}
+
 /** A plank sign on two posts, painted with the distance. Origin on the ground. */
 function rangeSign(yards: number, x: number, s: number) {
   const g = new THREE.Group();
@@ -788,6 +823,16 @@ function rangeSign(yards: number, x: number, s: number) {
     post.position.set(sx, 0.62, -0.06);
     g.add(post);
   }
+  // A wind flag on a pole beside the sign
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 2.4, 6), signWood);
+  pole.position.set(0.8, 1.2, 0);
+  g.add(pole);
+  const flag = new THREE.Group();
+  flag.position.set(0.8, 2.35, 0);
+  const cloth = new THREE.Mesh(flagGeo, flagMat);
+  flag.add(cloth);
+  g.add(flag);
+  windFlags.push(flag);
   g.rotation.y = -0.12;
   g.scale.setScalar(s);
   g.position.x = x;
