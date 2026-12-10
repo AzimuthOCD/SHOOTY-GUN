@@ -33,6 +33,7 @@ export type SteelDef =
   | { type: 'ipsc'; x: number; z?: number; hits?: number }
   | { type: 'rack'; x: number; z?: number }
   | { type: 'tree'; x: number; z?: number }
+  /** Close range only: at distance you can't hit it fast enough to spin it. */
   | { type: 'spinner'; x: number; z?: number }
   | { type: 'star'; x: number; z?: number; kind?: 'texas' | 'polish' | 'propeller' };
 
@@ -207,7 +208,7 @@ const STAGES: LevelDef[] = [
       { x: 3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
       { x: 3, z: 6, y: 2.2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
       { x: -9, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 8, yards: 450, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 8, yards: 450, steel: [{ type: 'ipsc', x: 0 }] },
       { x: -1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
     ],
     bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
@@ -238,7 +239,7 @@ const STAGES: LevelDef[] = [
       { x: -10, yards: 100, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 10, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
       { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 7, yards: 400, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 7, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
       { x: -4, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
       { x: 1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
     ],
@@ -255,7 +256,7 @@ const STAGES: LevelDef[] = [
       { x: 4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
       { x: -2.2, z: 6, y: 2, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
       { x: 2.6, z: 7, y: 2.6, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 7, yards: 250, w: 2.4, steel: [{ type: 'spinner', x: 0 }] },
+      { x: 7, yards: 250, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
 ];
