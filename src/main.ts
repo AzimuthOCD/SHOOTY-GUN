@@ -27,7 +27,8 @@ import {
   pick,
   poseGun,
   gunRig,
-  gunMuzzle,
+  gunPivot,
+  BARREL_LEN,
   render,
   resize,
   setRock,
@@ -106,6 +107,9 @@ const AMMO_PRICE = 30;
 const STEP = 1 / 60;
 const BLOCK = 0.96;
 const PLANK_T = 0.25;
+// A concrete beam row is this tall, a log this thick.
+const BEAM_T = 0.45;
+const LOG_D = 0.9;
 
 interface Props {
   density: number;
@@ -129,10 +133,12 @@ const PROPS: Record<BlockKind, Props> = {
   wallpanel: { density: 0.8, friction: 0.5, restitution: 0.05 },
   steel: { density: 1.5, friction: 0.5, restitution: 0.05 },
   shingle: { density: 0.6, friction: 0.5, restitution: 0.05 },
-  // Safes and weights are heavy, though not so heavy the stacks under them go wobbly.
-  // Cannonballs only nudge them (see shrugOff): they come down by other means.
-  safe: { density: 4.5, friction: 0.9, restitution: 0 },
+  // Weights are heavy, though not so heavy the stacks under them go wobbly.
+  // Rounds only nudge them (see shrugOff): they come down by other means.
   weight: { density: 6, friction: 0.9, restitution: 0 },
+  // A log rolls once it's loose. A concrete beam is the heaviest thing a shot will move.
+  log: { density: 1.1, friction: 0.7, restitution: 0.04 },
+  beam: { density: 2.4, friction: 0.7, restitution: 0 },
   ice: { density: 0.9, friction: 0.02, restitution: 0.05 },
 };
 // What each kind of block sounds like when something smacks it.
@@ -152,9 +158,10 @@ const HIT_MAT: Record<BlockKind, HitMaterial> = {
   wallpanel: 'drywall',
   steel: 'metal',
   shingle: 'tile',
-  safe: 'metal',
   weight: 'metal',
   ice: 'glass',
+  log: 'wood',
+  beam: 'concrete',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -181,13 +188,13 @@ const TOUGHNESS: Record<BlockKind, number> = {
   wallpanel: 4,
   steel: 12,
   shingle: 5,
-  // Shots never break these two: drop the safe, and the weight is a tool.
-  safe: Infinity,
+  // Shots never break the weight: it's a tool.
   weight: Infinity,
-  ice: 4,
+  // Ice never breaks from a shot: it skates away instead. Knock it off the rock.
+  ice: 99,
+  log: 7,
+  beam: 16,
 };
-// A safe cracks open when it lands this fast (about a 0.7 m drop).
-const SAFE_CRACK = 5.2;
 // A falling weight crushes whatever it lands on from about half a metre up.
 const CRUSH_SPEED = 4.2;
 
@@ -202,9 +209,9 @@ const KIND_BY_CHAR: Record<string, BlockKind> = {
   B: 'barrel',
   T: 'tnt',
   O: 'snowball',
-  A: 'safe',
   W: 'weight',
   I: 'ice',
+  L: 'log',
 };
 /** The weight is a tool, never a target: it doesn't count toward clearing the level. */
 const isTarget = (b: { kind: BlockKind }) => b.kind !== 'weight';
@@ -227,9 +234,9 @@ interface Block {
   lastSound: number;
   /** How battered it is; it breaks apart at TOUGHNESS[kind]. */
   damage: number;
-  /** Up-down speed last step, so a safe knows how hard it landed and a weight how hard it fell. */
+  /** Up-down speed last step, so a piece knows how hard it landed and a weight how hard it fell. */
   prevVy: number;
-  /** Safes and weights: their motion before the last step, so a cannonball's shove can be undone. */
+  /** Weights: their motion before the last step, so a cannonball's shove can be undone. */
   prevVel?: THREE.Vector3;
   prevAng?: THREE.Vector3;
 }
@@ -400,6 +407,8 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   const shape =
     kind === 'barrel' || kind === 'pillar'
       ? RAPIER.ColliderDesc.cylinder(h / 2, w / 2)
+      : kind === 'log'
+        ? RAPIER.ColliderDesc.cylinder(d / 2, w / 2).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 })
       : kind === 'snowball'
         ? RAPIER.ColliderDesc.ball(w / 2)
         : kind === 'roof'
@@ -536,7 +545,9 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
   const rowZ = (k: number) => o.z + k - (depth - 1) / 2;
   // Work out where each row's floor is first, so a pillar knows how tall to be.
   const rows = rowsIn.map((r) => r.padEnd(cols, '.'));
-  const rowH = rows.map((row) => (/^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[\^.]+$/.test(row) ? ROOF_H : 1));
+  const rowH = rows.map((row) =>
+    /^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[#.]+$/.test(row) && row.includes('#') ? BEAM_T : /^[\^.]+$/.test(row) ? ROOF_H : 1,
+  );
   const floors: number[] = [];
   let f = o.y;
   for (let r = rows.length - 1; r >= 0; r--) {
@@ -562,6 +573,17 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
         const x = (colX(c) + colX(end)) / 2;
         addBlock('plank', x, floor + PLANK_T / 2 + 0.005, o.z, end - c + 1 - 0.06, PLANK_T, depth - 0.06);
         c = end;
+      } else if (ch === '#') {
+        // A run of # is one concrete beam across the whole run, full depth.
+        let end = c;
+        while (end + 1 < cols && row[end + 1] === '#') end++;
+        const x = (colX(c) + colX(end)) / 2;
+        const t = BEAM_T;
+        addBlock('beam', x, floor + t / 2 + 0.005, o.z, end - c + 1 - 0.04, t, depth - 0.04);
+        c = end;
+      } else if (ch === 'L') {
+        // A log lies on its side, front to back, one per cell.
+        addBlock('log', colX(c), floor + LOG_D / 2 + 0.005, o.z, LOG_D, LOG_D, depth - 0.06);
       } else if (KIND_BY_CHAR[ch]) {
         for (let k = 0; k < depth; k++) {
           addBlock(KIND_BY_CHAR[ch], colX(c), floor + BLOCK / 2 + 0.005, rowZ(k), BLOCK, BLOCK, BLOCK);
@@ -750,10 +772,49 @@ function buildBridge(a: Top, b: Top, br: Bridge, bodyA: RAPIER.RigidBody, bodyB:
   buildRopeBridge(n, f, n === a ? bodyA : bodyB, n === a ? bodyB : bodyA, alongX, e0, e1, across, width, br);
 }
 
+/** Several rocks all stand at the same height, so every shot is level or a little downhill.
+ *  A rock that would now hide behind a nearer one slides sideways, to whichever side is the
+ *  shorter move, until it stands clear. Bridges stay only between rocks that didn't move. */
+function evenOut(plats: Platform[], bridges: Bridge[]) {
+  const isNear = (p: Platform) => !p.yards && !p.far;
+  if (plats.filter(isNear).length < 2) return { plats, bridges };
+  const out = plats.map((p) => (isNear(p) ? { ...p, y: 0 } : p));
+  const order = out.map((p, i) => ({ p, i })).filter(({ p }) => isNear(p)).sort((a, b) => (a.p.z ?? 0) - (b.p.z ?? 0));
+  const placed: Platform[] = [];
+  const moved = new Set<number>();
+  // Compare as the camera sees them: farther rocks shrink toward the middle of the view.
+  const scale = (p: Platform) => 15 / (15 + (p.z ?? 0));
+  const half = (p: Platform) => (platformTop(p).w / 2) * scale(p);
+  const blocked = (p: Platform, x: number) => placed.some((q) => Math.abs(x * scale(p) - q.x * scale(q)) < half(p) + half(q) + 0.4);
+  for (const { p, i } of order) {
+    let x = p.x;
+    if (blocked(p, x)) {
+      let best = Infinity;
+      for (const q of placed) {
+        for (const side of [-1, 1]) {
+          const nx = (q.x * scale(q) + side * (half(p) + half(q) + 0.5)) / scale(p);
+          if (!blocked(p, nx) && Math.abs(nx - p.x) < Math.abs(best - p.x)) best = nx;
+        }
+      }
+      x = best;
+      moved.add(i);
+    }
+    out[i] = { ...out[i], x };
+    placed.push(out[i]);
+  }
+  const kept = bridges.filter((br) => {
+    if (moved.has(br.a) || moved.has(br.b)) return false;
+    const lo = Math.min(out[br.a].x, out[br.b].x);
+    const hi = Math.max(out[br.a].x, out[br.b].x);
+    return !order.some(({ i }) => i !== br.a && i !== br.b && out[i].x > lo && out[i].x < hi && Math.abs((out[i].z ?? 0) - (out[br.a].z ?? 0)) < 2);
+  });
+  return { plats: out, bridges: kept };
+}
+
 function buildLevel(index: number) {
   clearWorld();
   const def = getLevel(index);
-  const plats: Platform[] = def.platforms ?? [
+  const given: Platform[] = def.platforms ?? [
     {
       x: 0,
       w: (def.width ?? (def.rows.length ? Math.max(...def.rows.map((r) => r.length)) : 5)) + 0.3,
@@ -762,6 +823,7 @@ function buildLevel(index: number) {
       structures: def.structures,
     },
   ];
+  const { plats, bridges } = evenOut(given, def.bridges ?? []);
   const tops = plats.map(platformTop);
   setRock(tops);
   for (const t of tops) {
@@ -776,7 +838,7 @@ function buildLevel(index: number) {
     for (const st of p.structures ?? []) buildStructure(tops[i], st);
     for (const sd of p.steel ?? []) buildSteel(tops[i], sd, !!(p.far || p.yards));
   });
-  for (const br of def.bridges ?? []) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
+  for (const br of bridges) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
 
@@ -792,7 +854,8 @@ function buildLevel(index: number) {
   for (const b of blocks) frame.union(new THREE.Box3().setFromObject(b.mesh));
   for (const st of steels) if (!st.far) frame.union(new THREE.Box3().setFromObject(st.mesh));
   if (frame.isEmpty()) frame.set(new THREE.Vector3(-2.5, ROCK_TOP, ROCK_Z - 1), new THREE.Vector3(2.5, ROCK_TOP + 3, ROCK_Z + 1));
-  setFraming(frame);
+  // With several rocks, look down on them a little from higher up.
+  setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
@@ -1259,7 +1322,7 @@ function wakeAll() {
 // ---------------------------------------------------------------- blocks + blasts
 
 let lastPop = 0;
-function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crack') {
+function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   if (b.dead) return;
   b.dead = true;
   const pos = v3(b.body);
@@ -1278,14 +1341,6 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof' | 'crac
     return;
   }
   cleared++;
-  if (how === 'crack') {
-    // The safe pops open: a spray of gold.
-    burst(pos, '#ffd23f', 22, 6, 0.14);
-    burst(pos, '#5f7286', 10, 5);
-    sfx.hit(1, 'metal');
-    addShake(0.12);
-    saveData.coins += 2;
-  }
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
   const bits = how === 'shatter' || how === 'poof' ? 22 : 14;
   burst(pos, color, bits, how === 'shatter' ? 5 : 6);
@@ -1340,7 +1395,8 @@ const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolea
   snowball: { rocky: true },
   plank: { flat: true },
   roof: { colors: ['#9c5a2e', '#fff7f2'] },
-  safe: { colors: ['#5f7286', '#3a4858', '#e5383b'], flat: true },
+  log: { colors: ['#8a5a2b', '#e8b878'] },
+  beam: { rocky: true, colors: ['#b9b4ab', '#8f8a82'] },
   house: { colors: ['#f3e6cf', '#c1502e'] },
   office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
   tower: { colors: ['#7fc0ee', '#6b7c8f'] },
@@ -1419,11 +1475,6 @@ function explode(bl: PendingBlast) {
       queueBlast(p, 0.12);
       continue;
     }
-    // A blast close by blows a safe open.
-    if (b.kind === 'safe' && d < radius * 0.75) {
-      removeBlock(b, 'crack');
-      continue;
-    }
     const brk = BREAKS[b.kind];
     if (brk && d < radius * 0.6) {
       removeBlock(b, brk.how);
@@ -1452,8 +1503,13 @@ function batter(b: Block, ball: Ball, impact: number) {
     if (impact > 8) burst(v3(ball.body), '#ffe7a0', 8, 5, 0.08);
     if (!shotproofTold) {
       shotproofTold = true;
-      toast(b.kind === 'safe' ? 'SHOTPROOF! DROP IT' : 'TOO HEAVY! DROP IT');
+      toast('TOO HEAVY! DROP IT');
     }
+    return;
+  }
+  if (b.kind === 'ice') {
+    // Ice doesn't chip: the shot just sends it skating.
+    if (impact > 6) burst(v3(ball.body), '#e6f9ff', 6, 3, 0.08);
     return;
   }
   const dmg = THREE.MathUtils.clamp((impact - 6) / 14, 0, 3) * (ball.r > BALL_R ? 2 : 1);
@@ -1469,6 +1525,10 @@ function batter(b: Block, ball: Ball, impact: number) {
   qInv.set(r.x, r.y, r.z, r.w).invert();
   const local = v3(ball.body).sub(new THREE.Vector3(t.x, t.y, t.z)).applyQuaternion(qInv);
   const [w, h, d] = b.mesh.userData.size as number[];
+  if (b.kind === 'log') {
+    bruiseBlock(b.mesh, 0.07 * dmg);
+    return;
+  }
   const round = b.kind === 'barrel' || b.kind === 'pillar';
   const half = new THREE.Vector3(w / 2, h / 2, round ? w / 2 : d / 2);
   const surf = local.clone().clamp(half.clone().negate(), half);
@@ -1485,6 +1545,24 @@ function batter(b: Block, ball: Ball, impact: number) {
 }
 
 let shotproofTold = false;
+
+// A fall from more than about a metre starts to do damage.
+const LAND_SPEED = 6;
+const LAND_DMG = 1.8;
+function landHit(b: Block, dmg: number) {
+  if (dmg <= 0 || b.dead || TOUGHNESS[b.kind] >= 99) return;
+  b.damage += dmg;
+  if (b.damage < TOUGHNESS[b.kind]) {
+    bruiseBlock(b.mesh, 0.05 * dmg);
+    return;
+  }
+  const brk = BREAKS[b.kind];
+  if (b.kind === 'tnt') {
+    const p = v3(b.body);
+    removeBlock(b, 'boom');
+    queueBlast(p, 0);
+  } else removeBlock(b, brk ? brk.how : 'poof');
+}
 
 /** Steel and iron shrug off a cannonball: keep only a sliver of the shove (enough to
  *  slide on ice), and the ball bounces away instead of leaning on it. */
@@ -1505,14 +1583,13 @@ function crush(b: Block, w: Block) {
   const v = w.body.linvel();
   const vy = w.prevVy;
   const at = v3(b.body);
-  removeBlock(b, b.kind === 'safe' ? 'crack' : 'poof');
+  removeBlock(b, 'poof');
   // The shock of a ton landing cracks whatever stands right beside it, too.
   for (const n of blocks) {
     if (n.dead || !isTarget(n)) continue;
     const p = n.body.translation();
     if (Math.abs(p.y - at.y) < 0.5 && Math.hypot(p.x - at.x, p.z - at.z) < 1.2) {
-      if (n.kind === 'safe') removeBlock(n, 'crack');
-      else if (TOUGHNESS[n.kind] <= 5) removeBlock(n, 'poof');
+      if (TOUGHNESS[n.kind] <= 5) removeBlock(n, 'poof');
     }
   }
   // Carry on down through the stack instead of stopping dead on the first piece.
@@ -1585,13 +1662,20 @@ function handleCollisions() {
         crush(block, otherBlock);
         continue;
       }
-      // A safe that falls and lands hard pops open.
-      if (block && !block.dead && block.kind === 'safe' && !ball && !otherBall && -block.prevVy > SAFE_CRACK) {
-        removeBlock(block, 'crack');
-        continue;
-      }
       // Pieces knocking into each other or landing on the rock make their own sound too.
       if (block && !block.dead && !ball && !otherBall && impact > 2.5) impactSound(block, impact);
+      // A long fall breaks a piece, and a heavy piece landing hard breaks what it lands on.
+      // So knock out the right support and the load up top does the work.
+      if (block && !block.dead && !ball && !otherBall && block.kind !== 'weight' && -block.prevVy > LAND_SPEED) {
+        const hard = (-block.prevVy - LAND_SPEED) * LAND_DMG;
+        block.prevVy = 0;
+        if (otherBlock && !otherBlock.dead && isTarget(otherBlock)) {
+          const ratio = Math.min(3, block.body.mass() / Math.max(0.01, otherBlock.body.mass()));
+          landHit(otherBlock, hard * ratio);
+        }
+        landHit(block, hard);
+        if (block.dead) continue;
+      }
       if (block && !block.dead) {
         if (block.kind === 'tnt' && (otherBall || impact > 7)) {
           const p = v3(block.body);
@@ -1717,13 +1801,13 @@ function holdAngle(yards: number) {
 
 /** Yaw and pitch that put the round through the target, so tapping something aims right at it. */
 function solveAim(t: THREE.Vector3) {
-  const muzzle = gunMuzzle();
-  const d0 = t.clone().sub(muzzle);
+  const pivot = gunPivot();
+  const d0 = t.clone().sub(pivot);
   let yaw = Math.atan2(-d0.x, -d0.z);
   let pitch = Math.atan2(d0.y, Math.hypot(d0.x, d0.z));
   for (let i = 0; i < 4; i++) {
     const dir = dirFrom(yaw, pitch);
-    const m = muzzle;
+    const m = pivot.clone().addScaledVector(dir, BARREL_LEN);
     const dx = t.x - m.x;
     const dz = t.z - m.z;
     const range = Math.hypot(dx, dz);
@@ -1761,7 +1845,7 @@ function fire() {
     const dir = sight ? dirFrom(sight.yaw + off, sight.pitch + ZERO_PITCH) : dirFrom(gun.yaw + off, gun.pitch);
     const start = sight
       ? sight.eye.clone().add(new THREE.Vector3(0, -SIGHT_H, 0)).addScaledVector(dir, 1.5)
-      : gunMuzzle();
+      : gunPivot().addScaledVector(dir, BARREL_LEN);
     // The physics engine tops out at 400 m/s, so the round flies on its own (flyBalls) and
     // only becomes a physics body where it strikes, carrying the same punch the cannonball had.
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, start.y, start.z).setCcdEnabled(true));
@@ -2929,7 +3013,7 @@ void boot();
   camera,
   /** Where the muzzle sits on screen, -1..1 each way. */
   muzzleNdc() {
-    const m = gunMuzzle();
+    const m = gunPivot().addScaledVector(dirFrom(gun.yaw, gun.pitch), BARREL_LEN);
     const p = m.clone().project(camera);
     const tip = new THREE.Vector3(0, 0, -0.5);
     (gunRig.body as THREE.Object3D).updateWorldMatrix(true, false);

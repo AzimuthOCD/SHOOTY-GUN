@@ -646,6 +646,55 @@ export function sunTexture() {
   });
 }
 
+/** The cut end of a log: pale wood with growth rings and a dark bark rim. */
+export function logEndTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#5b3a1e';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = '#e8b878';
+    g.beginPath();
+    g.arc(s / 2, s / 2, s * 0.44, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(150,90,40,0.55)';
+    g.lineWidth = 2;
+    for (let r = 6; r < s * 0.42; r += 7 + Math.random() * 4) {
+      g.beginPath();
+      g.arc(s / 2 + Math.random() * 2, s / 2, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+  });
+}
+
+/** Bark down the length of a log. */
+export function barkTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#8a5a2b';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = `rgba(${60 + Math.random() * 30},${35 + Math.random() * 20},15,0.6)`;
+      g.fillRect(Math.random() * s, 0, 2 + Math.random() * 3, s);
+    }
+    grain(g, s, 600, 0.12);
+  });
+}
+
+/** Poured concrete: grey with pits and a darker form line. */
+export function concreteTexture() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#b9b4ab';
+    g.fillRect(0, 0, s, s);
+    grain(g, s, 2600, 0.14);
+    g.fillStyle = 'rgba(70,65,60,0.35)';
+    for (let i = 0; i < 70; i++) {
+      g.beginPath();
+      g.arc(Math.random() * s, Math.random() * s, 0.8 + Math.random() * 2, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = 'rgba(80,75,70,0.25)';
+    g.fillRect(0, s * 0.48, s, 3);
+  });
+}
+
 /** A soft round glow, white in the middle: muzzle flash. */
 export function glowTexture() {
   return canvasTex(64, (g, s) => {
@@ -745,59 +794,6 @@ export function cannonBodyTexture() {
 
 /** A steel strongbox: brushed steel, a big combination dial, a handle and a red ribbon.
  *  Cannonballs ping off it; it only cracks open when it falls, gets crushed or blown up. */
-export function safeTexture() {
-  return canvasTex(128, (g, s) => {
-    const grad = g.createLinearGradient(0, 0, s, s);
-    grad.addColorStop(0, '#7f93a8');
-    grad.addColorStop(0.5, '#56687c');
-    grad.addColorStop(1, '#3a4858');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
-    // Brushed lines
-    g.strokeStyle = 'rgba(255,255,255,0.06)';
-    g.lineWidth = 1;
-    for (let y = 4; y < s; y += 3) {
-      g.beginPath();
-      g.moveTo(0, y + Math.random());
-      g.lineTo(s, y + Math.random());
-      g.stroke();
-    }
-    // Door seam
-    g.strokeStyle = '#25303c';
-    g.lineWidth = 3;
-    g.strokeRect(14, 14, s - 28, s - 28);
-    // Dial
-    g.fillStyle = '#c9d2dc';
-    g.beginPath();
-    g.arc(s / 2, s / 2, 22, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#25303c';
-    g.lineWidth = 3;
-    g.stroke();
-    g.fillStyle = '#25303c';
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      g.fillRect(s / 2 + Math.cos(a) * 17 - 1, s / 2 + Math.sin(a) * 17 - 1, 2.5, 2.5);
-    }
-    g.beginPath();
-    g.arc(s / 2, s / 2, 7, 0, Math.PI * 2);
-    g.fill();
-    // Handle
-    g.fillStyle = '#ffd23f';
-    g.fillRect(s / 2 + 30, s / 2 - 14, 7, 28);
-    // Rivets
-    g.fillStyle = '#a8b6c4';
-    for (const x of [8, s - 8]) for (const y of [8, s - 8]) {
-      g.beginPath();
-      g.arc(x, y, 3.2, 0, Math.PI * 2);
-      g.fill();
-    }
-    bevel(g, s, 12, 0.35, 0.35);
-    border(g, s, '#1d2630', 6);
-  });
-}
-
-/** A one-ton iron weight. It never breaks and doesn't count: it's there to drop on things. */
 export function weightTexture() {
   return canvasTex(128, (g, s) => {
     const grad = g.createLinearGradient(0, 0, 0, s);

@@ -14,8 +14,8 @@ const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof'
   // Building kit
   | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle'
-  // Puzzle pieces: a shotproof safe, a one-ton iron weight, slippery ice
-  | 'safe' | 'weight' | 'ice';
+  // Puzzle pieces: a one-ton iron weight, slippery ice, a rolling log, a heavy concrete beam
+  | 'weight' | 'ice' | 'log' | 'beam';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -33,9 +33,10 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   wallpanel: '#efede6',
   steel: '#6b7c8f',
   shingle: '#c1502e',
-  safe: '#5f7286',
   weight: '#2c3038',
   ice: '#bfeeff',
+  log: '#8a5a2b',
+  beam: '#b9b4ab',
 };
 
 // Festive colours for the win confetti
@@ -124,11 +125,18 @@ let liftNow = 0;
 let dollyTarget = 0;
 let dollyNow = 0;
 const camPos = new THREE.Vector3();
-function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3) {
+// Overhead: on levels with several rocks the camera rises and looks a little down on them,
+// so no shot has to climb. This far up, aimed at this height over the rock tops.
+const OVER_UP = 2.6;
+const OVER_LOOK_Y = ROCK_TOP + 1.6;
+let overTarget = 0;
+let overNow = 0;
+function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow) {
   // Upright screens have spare height: tip the view down so the level sits higher, not under a sky.
   const tilt = Math.min(2.4, Math.max(0, 1 / camera.aspect - 1) * 2) * Math.max(0, 1 - dolly / 5);
-  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8 + dolly * 0.3, CAM_POS.z + lift * 0.9 + dolly);
-  look.set(CAM_LOOK.x, CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt, CAM_LOOK.z);
+  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8 * (1 - over) + dolly * 0.3 + over * OVER_UP, CAM_POS.z + lift * 0.9 + dolly);
+  const plainY = CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt;
+  look.set(CAM_LOOK.x, plainY + (OVER_LOOK_Y - tilt - plainY) * over, CAM_LOOK.z);
 }
 const probeLook = new THREE.Vector3();
 const FRAME_TOP = 0.58;
@@ -140,7 +148,7 @@ const corner = new THREE.Vector3();
 function fits(dolly: number, extra: number) {
   probe.copy(camera);
   probe.fov = baseFov + extra;
-  camAt(liftTarget, dolly, extra, probe.position, probeLook);
+  camAt(liftTarget, dolly, extra, probe.position, probeLook, overTarget);
   probe.lookAt(probeLook);
   probe.updateProjectionMatrix();
   probe.updateMatrixWorld();
@@ -163,8 +171,9 @@ function updateFraming() {
   dollyTarget = dolly;
   frameTarget = extra;
 }
-export function setFraming(box: THREE.Box3) {
+export function setFraming(box: THREE.Box3, overhead = false) {
   frameBox = box.clone();
+  overTarget = overhead ? 1 : 0;
   liftTarget = THREE.MathUtils.clamp((ROCK_Z - 1.5 - box.min.z) * 0.4, 0, 2.8);
   updateFraming();
 }
@@ -254,6 +263,7 @@ export function updateCamera(dt: number) {
   }
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
+  overNow += (overTarget - overNow) * Math.min(1, dt * 4);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
   camLookPlain.copy(camLook);
   if (dt) {
@@ -924,12 +934,12 @@ const blockMaps = {
   barrelSide: tex.barrelSideTexture(),
   barrelTop: tex.barrelTopTexture(),
   pillar: tex.pillarTexture(),
-  safe: tex.safeTexture(),
+  logEnd: tex.logEndTexture(),
+  bark: tex.barkTexture(),
+  concrete: tex.concreteTexture(),
   weight: tex.weightTexture(),
   ice: tex.iceTexture(),
 };
-const safeRibbon = toon({ color: '#e5383b' });
-safeRibbon.userData.shared = true;
 const weightRing = toon({ color: '#3a3f4b' });
 weightRing.userData.shared = true;
 const ringGeo = new THREE.TorusGeometry(0.17, 0.05, 8, 18);
@@ -1030,20 +1040,16 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     geo.translate(0, 0, -d / 2);
     // Group 0 is the two triangle ends (gingerbread), group 1 the slopes (snow).
     mesh = kind === 'roof' ? new THREE.Mesh(geo, [roofGinger, roofSnow]) : new THREE.Mesh(geo, [kitMats.gable, kitMats.tile]);
-  } else if (kind === 'safe') {
-    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.safe }));
-    // A red ribbon round it, tied in a bow on top: it's still a present.
-    const band = new THREE.Mesh(boxGeo(0.14, h + 0.02, d + 0.02), safeRibbon);
-    const band2 = new THREE.Mesh(boxGeo(w + 0.02, 0.02, 0.14), safeRibbon);
-    band2.position.y = h / 2;
-    mesh.add(band, band2);
-    for (const side of [-1, 1]) {
-      const loop = new THREE.Mesh(bowGeo, safeRibbon);
-      loop.position.set(side * 0.12, h / 2 + 0.08, 0);
-      loop.rotation.set(0, Math.PI / 2, side * 0.6);
-      loop.scale.set(1, 1, 0.6);
-      mesh.add(loop);
-    }
+  } else if (kind === 'log') {
+    // Lies on its side, running front to back, so it rolls left and right once it's loose.
+    const geo = new THREE.CylinderGeometry(w / 2, w / 2, d, 18);
+    geo.rotateX(Math.PI / 2);
+    mesh = new THREE.Mesh(geo, [toon({ map: blockMaps.bark }), toon({ map: blockMaps.logEnd }), toon({ map: blockMaps.logEnd })]);
+  } else if (kind === 'beam') {
+    const m = blockMaps.concrete.clone();
+    m.wrapS = m.wrapT = THREE.RepeatWrapping;
+    m.repeat.set(Math.max(1, Math.round(w)), 1);
+    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: m }));
   } else if (kind === 'weight') {
     mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.weight }));
     const ring = new THREE.Mesh(ringGeo, weightRing);
@@ -1188,10 +1194,10 @@ export interface GunRig {
   flash: THREE.Group;
 }
 
-// The muzzle always sits at this spot on screen (right of center, low), this far out from the
-// camera, and the barrel runs back from it toward the bottom-right corner and off the screen.
-const MUZZLE_NDC = { x: 0.2, y: -0.52 };
-const MUZZLE_DEPTH = 0.55;
+// The rifle pivots at the shooter's shoulder: just off the bottom-right corner of the view,
+// in camera terms (right, up, forward, metres). From there only the end of the barrel and the
+// brake reach into the picture, always pointing from the corner toward the aim.
+const SHOULDER = { right: 0.15, up: -0.19, fwd: 0.12 };
 
 function buildGun(): GunRig {
   const outer = new THREE.Group();
@@ -1259,18 +1265,17 @@ const gunUp = new THREE.Vector3();
 const gunRight = new THREE.Vector3();
 const gunFwd = new THREE.Vector3();
 const gunDir = new THREE.Vector3();
-/** Where the round leaves the muzzle brake, in the world. Fixed to the camera's plain view
- *  (not the scope's), so the barrel shows the same on every level and every screen. */
-export function gunMuzzle(out = new THREE.Vector3()) {
+/** The rifle's pivot in the world, tied to the camera's plain view (not the scope's),
+ *  so the barrel shows the same on every level and every screen. */
+export function gunPivot(out = new THREE.Vector3()) {
   gunFwd.copy(camLookPlain).sub(camPos).normalize();
   gunRight.crossVectors(gunFwd, camera.up).normalize();
   gunUp.crossVectors(gunRight, gunFwd);
-  const t = Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2) * MUZZLE_DEPTH;
   return out
     .copy(camPos)
-    .addScaledVector(gunFwd, MUZZLE_DEPTH)
-    .addScaledVector(gunRight, MUZZLE_NDC.x * t * camera.aspect)
-    .addScaledVector(gunUp, MUZZLE_NDC.y * t);
+    .addScaledVector(gunFwd, SHOULDER.fwd)
+    .addScaledVector(gunRight, SHOULDER.right)
+    .addScaledVector(gunUp, SHOULDER.up);
 }
 
 export function poseGun(yaw: number, pitch: number, recoil: number) {
@@ -1278,8 +1283,8 @@ export function poseGun(yaw: number, pitch: number, recoil: number) {
   gunRig.group.visible = scope.blend < 0.35;
   const p = pitch + recoil * recoil * 0.05;
   gunDir.set(-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p));
-  // Hang the rifle back from the muzzle along the aim, then kick it straight back.
-  gunMuzzle(gunRig.group.position).addScaledVector(gunDir, -BARREL_LEN - recoil * 0.035);
+  // Kicks straight back into the shoulder.
+  gunPivot(gunRig.group.position).addScaledVector(gunDir, -recoil * 0.035);
   gunRig.body.rotation.y = yaw;
   gunRig.body.rotation.x = p;
   gunRig.flash.visible = recoil > 0.8;
