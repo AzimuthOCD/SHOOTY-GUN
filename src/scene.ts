@@ -131,12 +131,23 @@ const OVER_UP = 2.6;
 const OVER_LOOK_Y = ROCK_TOP + 1.6;
 let overTarget = 0;
 let overNow = 0;
-function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow) {
+// Phones held upright: the layout is shown bigger than the screen is wide, and the view
+// slides left and right to reach the sides (hold a finger near an edge).
+const PORTRAIT_ZOOM = 2.4;
+let panNow = 0;
+let panTarget = 0;
+let panMin = 0;
+let panMax = 0;
+let panCenter = 0;
+function upright() {
+  return camera.aspect < 0.8;
+}
+function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow, pan = panNow) {
   // Upright screens have spare height: tip the view down so the level sits higher, not under a sky.
   const tilt = Math.min(2.4, Math.max(0, 1 / camera.aspect - 1) * 2) * Math.max(0, 1 - dolly / 5);
-  pos.set(CAM_POS.x, CAM_POS.y + lift * 0.8 * (1 - over) + dolly * 0.3 + over * OVER_UP, CAM_POS.z + lift * 0.9 + dolly);
+  pos.set(CAM_POS.x + pan, CAM_POS.y + lift * 0.8 * (1 - over) + dolly * 0.3 + over * OVER_UP, CAM_POS.z + lift * 0.9 + dolly);
   const plainY = CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt;
-  look.set(CAM_LOOK.x, plainY + (OVER_LOOK_Y - tilt - plainY) * over, CAM_LOOK.z);
+  look.set(CAM_LOOK.x + pan, plainY + (OVER_LOOK_Y - tilt - plainY) * over, CAM_LOOK.z);
 }
 const probeLook = new THREE.Vector3();
 const FRAME_TOP = 0.58;
@@ -145,35 +156,64 @@ const FRAME_SIDE = 0.9;
 const FRAME_BOTTOM = -0.55;
 const probe = new THREE.PerspectiveCamera();
 const corner = new THREE.Vector3();
-function fits(dolly: number, extra: number) {
+/** How far the layout reaches across the screen (1 = the edge) from a given camera spot. */
+function spread(dolly: number, extra: number) {
   probe.copy(camera);
   probe.fov = baseFov + extra;
-  camAt(liftTarget, dolly, extra, probe.position, probeLook, overTarget);
+  camAt(liftTarget, dolly, extra, probe.position, probeLook, overTarget, panCenter);
   probe.lookAt(probeLook);
   probe.updateProjectionMatrix();
   probe.updateMatrixWorld();
   const b = frameBox!;
+  let side = 0;
+  let top = -9;
+  let bottom = 9;
   for (let i = 0; i < 8; i++) {
     corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(probe);
-    if (corner.y > FRAME_TOP || corner.y < FRAME_BOTTOM || Math.abs(corner.x) > FRAME_SIDE) return false;
+    side = Math.max(side, Math.abs(corner.x));
+    top = Math.max(top, corner.y);
+    bottom = Math.min(bottom, corner.y);
   }
-  return true;
+  return { side, top, bottom };
+}
+function fits(dolly: number, extra: number) {
+  const r = spread(dolly, extra);
+  return r.top <= FRAME_TOP && r.bottom >= FRAME_BOTTOM && r.side <= FRAME_SIDE * (upright() ? PORTRAIT_ZOOM : 1);
 }
 function updateFraming() {
   if (!frameBox) return;
   // Widen a little first (up to where the edges start to bend), then back up, then widen more.
+  // Upright phones center on the level; wide screens stay as they were.
+  panCenter = upright() ? (frameBox.min.x + frameBox.max.x) / 2 : 0;
   const easy = Math.max(0, MAX_FRAME_FOV - baseFov);
   let dolly = 0;
-  let extra = 0;
+  // Upright phones may also narrow the view (zoom in) when the layout has room to spare.
+  let extra = upright() ? 34 - baseFov : 0;
   while (extra < easy && !fits(0, extra)) extra += 0.5;
   while (dolly < 12 && !fits(dolly, extra)) dolly += 0.25;
   while (extra < 14 && !fits(dolly, extra)) extra += 0.5;
   dollyTarget = dolly;
   frameTarget = extra;
+  // What spills off the sides is reachable by sliding the view.
+  const b = frameBox;
+  const over = upright() ? spread(dolly, extra).side : 0;
+  const half = over > 1 ? ((b.max.x - b.min.x) / 2) * (1 - 1 / over) + 0.3 : 0;
+  panMin = panCenter - half;
+  panMax = panCenter + half;
+  panTarget = THREE.MathUtils.clamp(panTarget, panMin, panMax);
+}
+/** Slide the view sideways (metres; it stops at the ends of the level). */
+export function panView(dx: number) {
+  panTarget = THREE.MathUtils.clamp(panTarget + dx, panMin, panMax);
+}
+/** Is there more of the level off each side of the screen? */
+export function panRoom() {
+  return { left: panNow > panMin + 0.15, right: panNow < panMax - 0.15 };
 }
 export function setFraming(box: THREE.Box3, overhead = false) {
   frameBox = box.clone();
   overTarget = overhead ? 1 : 0;
+  panTarget = upright() ? (box.min.x + box.max.x) / 2 : 0;
   liftTarget = THREE.MathUtils.clamp((ROCK_Z - 1.5 - box.min.z) * 0.4, 0, 2.8);
   updateFraming();
 }
@@ -299,6 +339,7 @@ export function updateCamera(dt: number) {
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
   overNow += (overTarget - overNow) * Math.min(1, dt * 4);
+  panNow += (panTarget - panNow) * Math.min(1, dt * 6);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
   camLookPlain.copy(camLook);
   if (dt) {
@@ -1233,7 +1274,11 @@ export interface GunRig {
 // The rifle pivots at the shooter's shoulder: just off the bottom-right corner of the view,
 // in camera terms (right, up, forward, metres). From there only the end of the barrel and the
 // brake reach into the picture, always pointing from the corner toward the aim.
-const SHOULDER = { right: 0.15, up: -0.19, fwd: 0.12 };
+const SHOULDER = { fwd: 0.12 };
+// The muzzle sits dead center, this far down the screen (-1 is the bottom edge).
+const MUZZLE_Y = -0.75;
+// How much the barrel turns toward the aim. Tiny, so it barely moves.
+const AIM_FOLLOW = 0.1;
 
 function buildGun(): GunRig {
   const outer = new THREE.Group();
@@ -1307,21 +1352,30 @@ export function gunPivot(out = new THREE.Vector3()) {
   gunFwd.copy(camLookPlain).sub(camPos).normalize();
   gunRight.crossVectors(gunFwd, camera.up).normalize();
   gunUp.crossVectors(gunRight, gunFwd);
-  return out
-    .copy(camPos)
-    .addScaledVector(gunFwd, SHOULDER.fwd)
-    .addScaledVector(gunRight, SHOULDER.right)
-    .addScaledVector(gunUp, SHOULDER.up);
+  // Low enough that the muzzle lands at MUZZLE_Y on this screen's (unzoomed) view.
+  const down = Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2) * -MUZZLE_Y * (SHOULDER.fwd + BARREL_LEN);
+  return out.copy(camPos).addScaledVector(gunFwd, SHOULDER.fwd).addScaledVector(gunUp, -down);
+}
+/** Where rounds leave from: the muzzle with the barrel at rest, straight ahead. */
+export function gunMuzzle(out = new THREE.Vector3()) {
+  return gunPivot(out).addScaledVector(gunFwd, BARREL_LEN);
 }
 
 export function poseGun(yaw: number, pitch: number, recoil: number) {
   // Hide it once the scope comes up.
   gunRig.group.visible = scope.blend < 0.35 && killCam.now < 0.15;
-  const p = pitch + recoil * recoil * 0.05;
-  gunDir.set(-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p));
+  gunPivot(gunRig.group.position);
+  // Pinned straight ahead, leaning only a touch toward the aim.
+  const restYaw = Math.atan2(-gunFwd.x, -gunFwd.z);
+  const restPitch = Math.asin(THREE.MathUtils.clamp(gunFwd.y, -1, 1));
+  const dy = Math.atan2(Math.sin(yaw - restYaw), Math.cos(yaw - restYaw));
+  const lean = (d: number) => THREE.MathUtils.clamp(d * AIM_FOLLOW, -0.04, 0.04);
+  const y = restYaw + lean(dy);
+  const p = restPitch + lean(pitch - restPitch) + recoil * recoil * 0.05;
+  gunDir.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
   // Kicks straight back into the shoulder.
-  gunPivot(gunRig.group.position).addScaledVector(gunDir, -recoil * 0.035);
-  gunRig.body.rotation.y = yaw;
+  gunRig.group.position.addScaledVector(gunDir, -recoil * 0.035);
+  gunRig.body.rotation.y = y;
   gunRig.body.rotation.x = p;
   gunRig.flash.visible = recoil > 0.8;
 }

@@ -27,10 +27,11 @@ import {
   addStarTopper,
   pick,
   poseGun,
+  gunMuzzle,
+  panView,
+  panRoom,
   setKillCam,
   gunRig,
-  gunPivot,
-  BARREL_LEN,
   render,
   resize,
   setRock,
@@ -410,7 +411,7 @@ const gun = {
   tint: null as string | null,
 };
 
-const aim = { active: false, pointerId: -1, target: new THREE.Vector3(0, 5, ROCK_Z) };
+const aim = { active: false, pointerId: -1, target: new THREE.Vector3(0, 5, ROCK_Z), x: 0, y: 0, edge: 0, panned: false };
 
 // ---------------------------------------------------------------- level building
 
@@ -1945,18 +1946,14 @@ function holdAngle(yards: number) {
 
 /** Yaw and pitch that put the round through the target, so tapping something aims right at it. */
 function solveAim(t: THREE.Vector3) {
-  const pivot = gunPivot();
-  const d0 = t.clone().sub(pivot);
-  let yaw = Math.atan2(-d0.x, -d0.z);
-  let pitch = Math.atan2(d0.y, Math.hypot(d0.x, d0.z));
+  const m = gunMuzzle();
+  const dx = t.x - m.x;
+  const dz = t.z - m.z;
+  const range = Math.hypot(dx, dz);
+  const yaw = Math.atan2(-dx, -dz);
+  let pitch = Math.atan2(t.y - m.y, range);
   for (let i = 0; i < 4; i++) {
-    const dir = dirFrom(yaw, pitch);
-    const m = pivot.clone().addScaledVector(dir, BARREL_LEN);
-    const dx = t.x - m.x;
-    const dz = t.z - m.z;
-    const range = Math.hypot(dx, dz);
-    yaw = Math.atan2(-dx, -dz);
-    const miss = t.y - flight(m, dir, range).y;
+    const miss = t.y - flight(m, dirFrom(yaw, pitch), range).y;
     pitch += Math.atan2(miss, range);
   }
   return {
@@ -2000,7 +1997,7 @@ function fire() {
     const dir = sight ? dirFrom(sight.yaw + off, sight.pitch + ZERO_PITCH) : dirFrom(gun.yaw + off, gun.pitch);
     const start = sight
       ? sight.eye.clone().add(new THREE.Vector3(0, -SIGHT_H, 0)).addScaledVector(dir, 1.5)
-      : gunPivot().addScaledVector(dir, BARREL_LEN);
+      : gunMuzzle();
     // The physics engine tops out at 400 m/s, so the round flies on its own (flyBalls) and
     // only becomes a physics body where it strikes, carrying the same punch the cannonball had.
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, start.y, start.z).setCcdEnabled(true));
@@ -2117,7 +2114,9 @@ function updateBalls(dt: number) {
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
-function setAimFromPointer(e: PointerEvent) {
+function setAimFromPointer(e: { clientX: number; clientY: number }) {
+  aim.x = e.clientX;
+  aim.y = e.clientY;
   aim.target.copy(
     pick(
       e.clientX,
@@ -2353,6 +2352,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (phase !== 'playing' || aim.active) return;
   aim.active = true;
   aim.pointerId = e.pointerId;
+  aim.edge = 0;
+  aim.panned = false;
   setAimFromPointer(e);
   if (rapidActive()) {
     gun.yaw = gun.targetYaw;
@@ -2373,6 +2374,8 @@ canvas.addEventListener('pointermove', (e) => {
 function endAim(e: PointerEvent, shoot: boolean) {
   if (!aim.active || e.pointerId !== aim.pointerId) return;
   aim.active = false;
+  // Let go out at the edge after sliding the view: that was looking around, not a shot.
+  if (aim.panned && edgePush(e.clientX) !== 0) shoot = false;
   if (shoot && phase === 'playing' && !rapidActive()) {
     // Snap to the exact aim so a quick tap fires where you tapped.
     gun.yaw = gun.targetYaw;
@@ -2380,6 +2383,38 @@ function endAim(e: PointerEvent, shoot: boolean) {
     fire();
   }
 }
+// Hold a finger near the side of the screen to slide the view that way (upright phones,
+// where the level is wider than the screen). A quick tap there still just shoots.
+const EDGE = 0.17;
+const EDGE_HOLD = 0.3;
+const PAN_SPEED = 7;
+function edgePush(clientX: number) {
+  const r = canvas.getBoundingClientRect();
+  const f = (clientX - r.left) / r.width;
+  if (f < EDGE) return -(EDGE - f) / EDGE - 0.4;
+  if (f > 1 - EDGE) return (f - 1 + EDGE) / EDGE + 0.4;
+  return 0;
+}
+const panLeft = document.getElementById('pan-left') as HTMLElement;
+const panRight = document.getElementById('pan-right') as HTMLElement;
+function updatePan(dt: number) {
+  const room = phase === 'playing' && !scopeMode ? panRoom() : { left: false, right: false };
+  panLeft.classList.toggle('show', room.left);
+  panRight.classList.toggle('show', room.right);
+  if (!aim.active || scopeMode || phase !== 'playing') return;
+  const push = edgePush(aim.x);
+  if (!push || (push < 0 ? !room.left : !room.right)) {
+    aim.edge = 0;
+    return;
+  }
+  aim.edge += dt;
+  if (aim.edge < EDGE_HOLD) return;
+  aim.panned = true;
+  panView(Math.min(1.4, Math.abs(push)) * Math.sign(push) * PAN_SPEED * dt);
+  // Keep aiming at whatever is under the finger as the view slides.
+  setAimFromPointer({ clientX: aim.x, clientY: aim.y });
+}
+
 canvas.addEventListener('pointerup', (e) => {
   const tap = scopePtrs.get(e.pointerId);
   if (scopeMode && tap && !tap.moved && !scopePinched && performance.now() - tap.t < 500) scopeLookAt(e.clientX, e.clientY);
@@ -3126,6 +3161,7 @@ function step(dt: number, realDt = dt) {
   }
   gun.blink = Math.max(0, gun.blink - dt * 6);
   poseGun(gun.yaw, gun.pitch, gun.recoil);
+  updatePan(realDt);
 
   // Loose plates fall away and are tidied up after a moment
   for (const p of plates) {
@@ -3338,7 +3374,7 @@ void boot();
   camera,
   /** Where the muzzle sits on screen, -1..1 each way. */
   muzzleNdc() {
-    const m = gunPivot().addScaledVector(dirFrom(gun.yaw, gun.pitch), BARREL_LEN);
+    const m = gunMuzzle();
     const p = m.clone().project(camera);
     const tip = new THREE.Vector3(0, 0, -0.5);
     (gunRig.body as THREE.Object3D).updateWorldMatrix(true, false);
