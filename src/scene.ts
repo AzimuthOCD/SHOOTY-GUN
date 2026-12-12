@@ -8,7 +8,7 @@ export const ROCK_TOP = 3;
 export const GUN_PIVOT = new THREE.Vector3(0, 2.15, 3.3);
 /** From the rifle's pivot (where the handguard starts) out to the face of the muzzle brake, in metres. */
 export const BARREL_LEN = 0.5;
-const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
+export const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
 const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
 export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank' | 'pillar' | 'snowball' | 'roof'

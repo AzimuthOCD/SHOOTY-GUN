@@ -9,6 +9,7 @@ import {
   GUN_PIVOT,
   ROCK_TOP,
   ROCK_Z,
+  CAM_POS,
   type BlockKind,
   addShake,
   burst,
@@ -783,7 +784,8 @@ function evenOut(plats: Platform[], bridges: Bridge[]) {
   const placed: Platform[] = [];
   const moved = new Set<number>();
   // Compare as the camera sees them: farther rocks shrink toward the middle of the view.
-  const scale = (p: Platform) => 15 / (15 + (p.z ?? 0));
+  const viewDist = CAM_POS.z - ROCK_Z;
+  const scale = (p: Platform) => viewDist / (viewDist + (p.z ?? 0));
   const half = (p: Platform) => (platformTop(p).w / 2) * scale(p);
   const blocked = (p: Platform, x: number) => placed.some((q) => Math.abs(x * scale(p) - q.x * scale(q)) < half(p) + half(q) + 0.4);
   for (const { p, i } of order) {
@@ -1049,7 +1051,7 @@ function hitSteel(st: Steel, ball: Ball | null) {
     st.spin.omega += SPIN_KICK * lever * punch;
   }
   const dist = p.distanceTo(GUN_PIVOT);
-  sfx.gong(st.spin ? 'spinner' : st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1), soundDelay(dist, st.far));
+  sfx.gong(st.spin ? 'spinner' : st.size, THREE.MathUtils.clamp((dist - 15) / 30, 0, 1), soundDelay(dist));
   if (ball) {
     // Chip the paint where the ball struck.
     const bp = v3(ball.body);
@@ -1100,7 +1102,7 @@ function stepFalls(dt: number) {
       f.theta = f.target;
       if (Math.abs(f.omega) > 2.5 && f.rests < 3) {
         const d = v3(st.body).distanceTo(GUN_PIVOT);
-        sfx.steelFall(st.size, soundDelay(d, st.far), f.rests === 0 ? 1 : 0.35);
+        sfx.steelFall(st.size, soundDelay(d), f.rests === 0 ? 1 : 0.35);
         f.omega = -f.omega * 0.28;
         f.rests++;
       } else {
@@ -1118,7 +1120,7 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** How long the ring takes to get back to you at the speed of sound. */
-function soundDelay(dist: number, _far: boolean) {
+function soundDelay(dist: number) {
   return dist / 343;
 }
 
@@ -1157,7 +1159,7 @@ function knockDown(st: Steel) {
   } else {
     st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     // The silhouette slaps down onto the rock a moment later.
-    sfx.steelFall('big', soundDelay(dist, st.far) + 0.5);
+    sfx.steelFall('big', soundDelay(dist) + 0.5);
   }
   if (st.fall) {
     finishKnockDown(st);
@@ -2234,7 +2236,15 @@ canvas.addEventListener('pointercancel', (e) => {
 });
 
 // Stop iOS from scrolling, zooming or showing the magnifier.
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    // The level map scrolls; nothing else does.
+    if ((e.target as Element | null)?.closest?.('.map-scroll')) return;
+    e.preventDefault();
+  },
+  { passive: false },
+);
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 
@@ -2339,7 +2349,7 @@ function show(el: HTMLElement, on: boolean) {
 // While a menu card is open, everything behind it is inert: no taps, no Tab, and
 // screen readers stay inside the card. Topmost first.
 function syncModal() {
-  const dialogs = ['gate-screen', 'pause-screen', 'win-screen', 'lose-screen'].map((id) => $(id));
+  const dialogs = ['map-screen', 'gate-screen', 'pause-screen', 'win-screen', 'lose-screen'].map((id) => $(id));
   const top = dialogs.find((d) => !d.classList.contains('hidden'));
   const layers = [canvas as HTMLElement, $('hud'), $('boosters'), $('title-screen'), ...dialogs];
   for (const el of layers) el.inert = !!top && el !== top;
@@ -2427,6 +2437,8 @@ function startLevel() {
 function goHome() {
   save(saveData);
   phase = 'title';
+  // Home always leads back to the next new level, even after replaying an old one.
+  levelIndex = saveData.level;
   buildLevel(levelIndex);
   show(hud, false);
   show(boostersEl, false);
@@ -2434,6 +2446,96 @@ function goHome() {
   show(winScreen, false);
   show(loseScreen, false);
   show(titleScreen, true);
+}
+
+// ---- Level map: a trail of every level reached so far, with the best stars on each.
+let lastPlayed = 0;
+const mapScreen = $('map-screen');
+const mapTrail = $('map-trail');
+const MAP_COLS = 5;
+
+function levelTag(i: number) {
+  const def = getLevel(i);
+  if (def.platforms?.some((p) => p.yards)) return 'LONG';
+  if (def.stage || def.star) return 'STEEL';
+  if (def.name) return 'PUZZLE';
+  return '';
+}
+
+function buildMap() {
+  const next = saveData.level;
+  // Everything reached, plus a peek at what's coming, in whole rows.
+  const count = Math.ceil((next + 1 + 8) / MAP_COLS) * MAP_COLS;
+  mapTrail.replaceChildren();
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  path.classList.add('map-path');
+  path.setAttribute('aria-hidden', 'true');
+  mapTrail.append(path);
+  let total = 0;
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / MAP_COLS);
+    const col = row % 2 ? MAP_COLS - 1 - (i % MAP_COLS) : i % MAP_COLS;
+    const best = saveData.stars[i] ?? 0;
+    total += best;
+    const locked = i > next;
+    const btn = document.createElement('button');
+    btn.className = 'map-node' + (locked ? ' locked' : '') + (i === next ? ' next' : '') + (i < next ? ' done' : '');
+    btn.style.gridRow = String(row + 1);
+    btn.style.gridColumn = String(col + 1);
+    btn.disabled = locked;
+    const tag = levelTag(i);
+    const name = getLevel(i).name;
+    btn.setAttribute(
+      'aria-label',
+      locked ? `Level ${i + 1}, locked` : `Level ${i + 1}${name ? `, ${name}` : ''}${i < next ? `, ${best} star${best === 1 ? '' : 's'}` : ', next up'}`,
+    );
+    btn.innerHTML =
+      `<span class="map-num">${i + 1}</span>` +
+      `<span class="map-stars">${[0, 1, 2].map((s) => `<i class="${s < best ? 'on' : ''}">★</i>`).join('')}</span>` +
+      (tag ? `<span class="map-tag ${tag.toLowerCase()}">${tag}</span>` : '');
+    btn.addEventListener('click', () => {
+      unlockAudio();
+      sfx.click();
+      levelIndex = i;
+      closeMap();
+      startLevel();
+    });
+    mapTrail.append(btn);
+  }
+  $('map-total').textContent = String(total);
+  requestAnimationFrame(drawMapPath);
+}
+
+/** The dotted trail joining the stops in order, drawn once the stops have their places. */
+function drawMapPath() {
+  const svg = mapTrail.querySelector('svg');
+  if (!svg) return;
+  const box = mapTrail.getBoundingClientRect();
+  const scale = box.width / mapTrail.offsetWidth || 1;
+  const pts = [...mapTrail.querySelectorAll<HTMLElement>('.map-node')].map((n) => {
+    const r = n.getBoundingClientRect();
+    return `${((r.left + r.width / 2 - box.left) / scale).toFixed(1)},${((r.top + r.height / 2 - box.top) / scale).toFixed(1)}`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${mapTrail.offsetWidth} ${mapTrail.offsetHeight}`);
+  svg.innerHTML = `<polyline points="${pts.join(' ')}" />`;
+}
+
+function openMap() {
+  if (phase === 'playing') return;
+  show(pauseScreen, false);
+  show(winScreen, false);
+  show(loseScreen, false);
+  buildMap();
+  show(titleScreen, false);
+  show(mapScreen, true);
+  mapTrail.querySelector<HTMLElement>('.map-node.next')?.scrollIntoView({ block: 'center' });
+}
+
+function closeMap() {
+  show(mapScreen, false);
+  if (phase === 'title') show(titleScreen, true);
+  // Opened from the pause menu: back to it, with the level still waiting.
+  if (phase === 'paused') show(pauseScreen, true);
 }
 
 function pause() {
@@ -2465,9 +2567,12 @@ onButton('restart-btn', startLevel);
 onButton('home-btn', goHome);
 onButton('next-btn', startLevel);
 onButton('replay-btn', () => {
-  levelIndex = Math.max(0, levelIndex - 1);
+  levelIndex = lastPlayed;
   startLevel();
 });
+onButton('levels-btn', () => openMap());
+onButton('pause-levels-btn', () => openMap());
+onButton('map-back', closeMap);
 onButton('retry-btn', startLevel);
 onButton('sound-btn', () => {
   saveData.sound = !saveData.sound;
@@ -2638,13 +2743,22 @@ function win() {
   // At or under par: three stars. A few over: two. Any clear at all: one.
   const stars = shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
   $('par-line').textContent = `${shotsFired} SHOT${shotsFired === 1 ? '' : 'S'}  ·  PAR ${par}`;
-  // Kid mode always has full ammo, so it gets a flat reward instead of a bonus.
-  const reward = saveData.kidMode ? 10 : 10 + ammo * 2 + (stars === 3 ? 10 : 0);
+  // The first clear pays in full (kid mode always has full ammo, so it gets a flat reward).
+  // Replays only pay for stars you didn't have before, so an easy level can't be farmed.
+  const idx = levelIndex;
+  const before = saveData.stars[idx] ?? 0;
+  const firstClear = idx >= saveData.level;
+  const newStars = Math.max(0, stars - before);
+  const reward = firstClear ? (saveData.kidMode ? 10 : 10 + ammo * 2 + (stars === 3 ? 10 : 0)) : newStars * 10;
   saveData.coins += reward;
-  levelIndex++;
-  saveData.level = levelIndex;
+  saveData.stars[idx] = Math.max(before, stars);
+  for (let i = 0; i < idx; i++) saveData.stars[i] ??= 0; // no holes in the saved list
+  saveData.level = Math.max(saveData.level, idx + 1);
+  lastPlayed = idx;
+  levelIndex = idx + 1;
   save(saveData);
   $('reward-amount').textContent = `+${reward}`;
+  $('reward-note').textContent = firstClear ? '' : newStars ? 'NEW BEST!' : before === 3 ? 'ALREADY ★★★' : 'BEAT YOUR STARS FOR COINS';
   $('stars')
     .querySelectorAll('span')
     .forEach((s, i) => s.classList.toggle('on', i < stars));
@@ -2748,6 +2862,8 @@ function physicsStep() {
 }
 
 function step(dt: number) {
+  // The game clock stops while paused, so boosters and gusts wait for you.
+  if (phase === 'paused') return;
   time += dt;
   updateWind();
   const simulate = phase === 'playing' || phase === 'won' || phase === 'lost' || phase === 'title';
@@ -2929,10 +3045,12 @@ function step(dt: number) {
   updateCamera(dt);
 }
 
+/** Tests drive the clock themselves (shootyGun.advance) so results don't depend on machine speed. */
+let manualClock = false;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  step(dt);
+  if (!manualClock) step(dt);
   render();
   requestAnimationFrame(frame);
 }
@@ -2943,7 +3061,6 @@ async function boot() {
   // Extra solver passes keep tall buildings from sagging under their own weight.
   world.numSolverIterations = 8;
   world.timestep = STEP;
-  world.numSolverIterations = 8;
   events = new RAPIER.EventQueue(true);
   // Desert floor
   const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0));
@@ -2967,6 +3084,20 @@ void boot();
   level(n: number) {
     levelIndex = Math.max(0, n - 1);
     startLevel();
+  },
+  /** Stop the real-time clock: the game only moves when advance() is called. */
+  manual(on = true) {
+    manualClock = on;
+  },
+  /** Run the game forward this many seconds, as fast as the machine can. */
+  advance(seconds: number) {
+    for (let i = 0; i < Math.round(seconds * 60); i++) step(STEP);
+  },
+  save() {
+    return JSON.parse(JSON.stringify(saveData));
+  },
+  time() {
+    return time;
   },
   coins(n: number) {
     saveData.coins = n;

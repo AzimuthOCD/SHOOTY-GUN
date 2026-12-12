@@ -111,6 +111,7 @@
       <p class="tagline">An Arizona Christmas</p>
       <button id="play-btn" class="big-btn green">PLAY</button>
       <div id="title-level" class="sub">LEVEL 1</div>
+      <button id="levels-btn" class="big-btn blue">LEVELS</button>
       <button id="title-kid-btn" class="kid-pill">KID MODE: OFF</button>
       <button id="update-btn" class="update-btn">
         <span class="update-label">UPDATE</span><span class="update-badge">NEW</span>
@@ -123,6 +124,7 @@
         <h2 id="pause-title">PAUSED</h2>
         <button id="resume-btn" class="big-btn green">RESUME</button>
         <button id="restart-btn" class="big-btn orange">RESTART</button>
+        <button id="pause-levels-btn" class="big-btn blue">LEVELS</button>
         <button id="sound-btn" class="big-btn blue">SOUND: ON</button>
         <button id="kid-btn" class="big-btn pink">KID MODE: OFF</button>
         <button id="pause-update-btn" class="big-btn blue update-big">UPDATE</button>
@@ -151,6 +153,7 @@
         <div id="par-line" class="par-line">0 SHOTS · PAR 0</div>
         <div class="par-key">★★★ at par · ★★ a few over</div>
         <div class="reward"><span class="coin big"></span><span id="reward-amount">+10</span></div>
+        <div id="reward-note" class="reward-note"></div>
         <button id="next-btn" class="big-btn green">NEXT</button>
         <button id="replay-btn" class="big-btn plain">REPLAY</button>
       </div>
@@ -163,6 +166,15 @@
         <button id="more-ammo-btn" class="big-btn orange">+5 AMMO <span class="coin"></span> 30</button>
         <button id="retry-btn" class="big-btn green">RETRY</button>
       </div>
+    </div>
+
+    <div id="map-screen" class="screen dim map-screen hidden" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <div class="map-head">
+        <button id="map-back" class="round-btn map-back" aria-label="Back"><span aria-hidden="true">‹</span></button>
+        <h2 id="map-title">LEVELS</h2>
+        <div class="pill map-total" aria-label="Total stars"><span class="map-total-star">★</span><span id="map-total" class="pill-value">0</span></div>
+      </div>
+      <div class="map-scroll"><div id="map-trail" class="map-trail"></div></div>
     </div>
 
     <script type="module" src="./src/main.ts"></script>

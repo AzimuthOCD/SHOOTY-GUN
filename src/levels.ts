@@ -109,7 +109,7 @@ const STAGES: LevelDef[] = [
     platforms: [
       { x: -3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
       { x: 3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 0, z: 6, y: 1.2, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
+      { x: 8.8, z: 4, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
       { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
     ],
   },
