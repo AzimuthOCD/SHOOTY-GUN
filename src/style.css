@@ -1528,14 +1528,3 @@ html.mq-w430 .tip {
   bottom: calc(env(safe-area-inset-bottom) + 112px);
   transform-origin: 50% 100%;
 }
-
-/* Upright phones: more of the level off to this side. Hold a finger near the edge to slide over. */
-.pan-hint { position: fixed; top: 50%; z-index: 4; width: 30px; height: 64px; margin-top: -32px; display: flex; align-items: center; justify-content: center;
-  font: 900 40px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 6px rgba(22, 22, 63, 0.7); pointer-events: none; opacity: 0; transition: opacity 0.25s; }
-.pan-hint.left { left: env(safe-area-inset-left); }
-.pan-hint.right { right: env(safe-area-inset-right); }
-.pan-hint.show { opacity: 0.85; animation: pan-nudge 1.4s ease-in-out infinite; }
-.pan-hint.left.show { --nudge: -4px; }
-.pan-hint.right.show { --nudge: 4px; }
-@keyframes pan-nudge { 50% { transform: translateX(var(--nudge)); } }
-@media (prefers-reduced-motion: reduce) { .pan-hint.show { animation: none; } }

@@ -30,6 +30,17 @@ export default async function run() {
     // The hidden settle may drop the odd piece that wouldn't stay put; never many.
     t.check(built >= Math.max(MIN, want * 0.93) && after === built, `level ${n}: ${built} built of ${want}, ${after} still standing after 5 s`);
   }
+  // Everything fits an upright phone without scrolling: no layout wider than this.
+  const wide = await g.page.evaluate(() => {
+    const out = [];
+    for (let n = 1; n <= 120; n++) {
+      window.shootyGun.level(n);
+      const f = window.shootyGun.framingInfo();
+      if (f && f.w > 8.6) out.push(`${n} (${f.w} m)`);
+    }
+    return out;
+  });
+  t.check(wide.length === 0, `levels 1 to 120 are all 8.6 m wide or less${wide.length ? `, too wide: ${wide.join(' ')}` : ''}`);
   t.check(g.errors.length === 0, `no page errors ${g.errors.join('; ')}`);
   await g.close();
   return t.done();

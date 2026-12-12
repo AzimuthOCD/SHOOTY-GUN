@@ -273,7 +273,7 @@ const PUZZLES: LevelDef[] = [
   { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 4, par: 1, depth: 1, rows: ['SSSSS', 'SSSSS', 'SSTSS', 'SSSSS', '#####', '|...|', 'P...P'] },
   { name: 'DEAD WEIGHT', tip: 'A falling ton crushes stone.', ammo: 9, par: 5, depth: 1, rows: ['W...W', 'G...G', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS'] },
   { name: 'ICE SHELF', tip: 'Ice is slippery. Tilt the shelf.', ammo: 6, par: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'CSCSC', 'IIIII', '#####', 'G...G', 'G...G', 'G...G'] },
-  { name: 'BALANCE', tip: 'One post. Tip it.', ammo: 5, par: 2, depth: 1, rows: ['CCC.CCC', 'CCC.CCC', 'SCC.CCS', '#######', '...|...', '...|...', '...P...'] },
+  { name: 'BALANCE', tip: 'One post. Tip it.', ammo: 5, par: 2, depth: 1, width: 3, rows: ['CCC.CCC', 'CCC.CCC', 'SCC.CCS', '#######', '...|...', '...|...', '...P...'] },
   { name: 'LOG ROLL', tip: 'Logs roll. Give them a slope.', ammo: 9, par: 5, depth: 1, rows: ['L.L.L.L', 'CCCCCCC', 'CSCSCSC', '#######', 'G.....G', 'G.....G', 'G.....G'] },
   { name: 'LOAD BEARING', tip: 'Iron on one side, glass on the other.', ammo: 5, par: 2, depth: 1, rows: ['CCCCC', 'SCSCS', 'CCCCC', 'IIIII', '#####', 'W...G', 'W...G', 'W...G'] },
   {
@@ -407,8 +407,8 @@ export const LEVELS: LevelDef[] = [
     rows: [],
     platforms: [
       { x: 0, depth: 3, rows: ['B.C.C.B', 'CCCGCCC'] },
-      { x: -3.4, z: 6, rows: ['.C.', 'CGC', 'CCC'] },
-      { x: 0.6, z: 6.5, w: 3.3, rows: ['.^.', '.C.', 'CTC', 'C|C', 'CPC', 'CCC'] },
+      { x: -2.35, z: 6, rows: ['.C.', 'CGC', 'CCC'] },
+      { x: 2.35, z: 6.5, w: 3.3, rows: ['.^.', '.C.', 'CTC', 'C|C', 'CPC', 'CCC'] },
     ],
     bridges: [{ a: 1, b: 2 }],
   },
@@ -418,11 +418,11 @@ export const LEVELS: LevelDef[] = [
     ammo: 16,
     depth: 2,
     rows: [],
-    width: 9,
+    width: 7.8,
     structures: [
-      { type: 'house', x: -3.2, w: 2.4, d: 2 },
+      { type: 'house', x: -2.75, w: 2.2, d: 2 },
       { type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 },
-      { type: 'office', x: 3.2, w: 2.4, d: 2, floors: 4 },
+      { type: 'office', x: 2.75, w: 2.2, d: 2, floors: 4 },
     ],
   },
   STAGES[3],
@@ -519,21 +519,27 @@ function generateLevel(index: number): LevelDef {
   const need = minTargets(index);
   if (index % 4 === 3) return multiRock(rnd, need);
   if (index % 4 === 0) return town(rnd, need);
-  // A compound: frames and towers side by side, wider and deeper until there's
-  // enough to knock down.
+  // A compound: frames and towers on narrow rocks (so it all fits an upright phone),
+  // deeper and then more rocks until there's enough to knock down.
   const piece = () => (rnd() < 0.7 ? frame(rnd, rnd() < 0.5 ? 5 : 7) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4)));
-  const MAX_W = 15;
-  let rows = piece();
+  const rocks: string[][] = [piece()];
   let depth = 2;
-  for (let tries = 0; countRows(rows, depth) < need && tries < 12; tries++) {
+  const total = () => rocks.reduce((n, r) => n + countRows(r, depth), 0);
+  for (let tries = 0; total() < need && tries < 12; tries++) {
+    const last = rocks[rocks.length - 1];
     const next = piece();
-    if (width(rows) + 1 + width(next) <= MAX_W) rows = beside(rows, next);
-    else if (depth < 3) depth++;
+    if (width(last) + 1 + width(next) <= ROCK_COLS) rocks[rocks.length - 1] = beside(last, next);
+    else if (depth < 4) depth++;
+    else if (rocks.length < 2) rocks.push(next);
   }
   // Not too much either: an iPhone has to run it.
-  if (depth === 3 && countRows(rows, 2) >= need) depth = 2;
-  return { ammo: 10, depth, rows };
+  while (depth > 2 && rocks.reduce((n, r) => n + countRows(r, depth - 1), 0) >= need) depth--;
+  if (rocks.length === 1) return { ammo: 10, depth, rows: rocks[0] };
+  return { ammo: 10, depth, rows: [], platforms: rocks.map((rows, i) => ({ x: 0, z: i * 5, depth, rows })) };
 }
+
+/** The widest a rock's rows may be: wider won't fit an upright phone. */
+const ROCK_COLS = 7;
 
 /** A bit of town: three or four buildings in a row, taller as you go. */
 function town(rnd: () => number, need: number): LevelDef {
@@ -549,10 +555,13 @@ function town(rnd: () => number, need: number): LevelDef {
       if (r < 0.92) return { type: 'house', x, w: 2.4, d: 2 };
       return { type: 'wall', x, w: 2, h: 2.2 };
     };
-    const count = rnd() < 0.5 ? 3 : 4;
-    const step = 2.9;
-    const structures = Array.from({ length: count }, (_, i) => pickOne((i - (count - 1) / 2) * step));
-    def = { ammo: 12, depth: 2, rows: [], width: step * count + 0.2, structures };
+    // Three slim buildings on one block, so it fits an upright phone.
+    const step = 2.3;
+    const structures = [-1, 0, 1].map((i) => {
+      const st = pickOne(i * step);
+      return 'w' in st && st.type !== 'wall' ? { ...st, w: Math.min(st.w, 2) } : st;
+    });
+    def = { ammo: 12, depth: 2, rows: [], width: step * 3 + 0.2, structures };
     if (countTargets(def) >= want) break;
   }
   return def;
@@ -574,8 +583,8 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         depth,
         rows: [],
         platforms: [
-          { x: -3.6, depth, rows: frame(rnd, 5) },
-          { x: 3.6, depth, rows: frame(rnd, 5) },
+          { x: -2.35, depth, rows: frame(rnd, 3) },
+          { x: 2.35, depth, rows: frame(rnd, 3) },
         ],
         bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
@@ -586,8 +595,7 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         rows: [],
         platforms: [
           { x: 0, w: 7.3, depth, rows: tower(rnd, 7, 3) },
-          { x: -3.2, z: 5, depth, rows: frame(rnd, 5) },
-          { x: 3.2, z: 5, depth, rows: frame(rnd, 5) },
+          { x: 0, z: 5, depth, rows: frame(rnd, 7) },
         ],
       };
     } else {
@@ -596,14 +604,11 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         depth,
         rows: [],
         platforms: [
-          { x: -5.2, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
-          { x: 0, w: 5.3, depth, rows: frame(rnd, 5) },
-          { x: 5.2, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: -2.35, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: 2.35, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: 0, z: 5, w: 7.3, depth, rows: frame(rnd, 7) },
         ],
-        bridges: [
-          { a: 0, b: 1, rows: bridgeRows() },
-          { a: 1, b: 2, rows: bridgeRows() },
-        ],
+        bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
     }
     const n = countTargets(def);

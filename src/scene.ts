@@ -131,20 +131,19 @@ const OVER_UP = 2.6;
 const OVER_LOOK_Y = ROCK_TOP + 1.6;
 let overTarget = 0;
 let overNow = 0;
-// Phones held upright: the layout is shown bigger than the screen is wide, and the view
-// slides left and right to reach the sides (hold a finger near an edge).
-const PORTRAIT_ZOOM = 2.4;
+// The camera centers on the layout side to side (every level is built to fit a phone).
 let panNow = 0;
 let panTarget = 0;
-let panMin = 0;
-let panMax = 0;
 let panCenter = 0;
 function upright() {
   return camera.aspect < 0.8;
 }
-function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow, pan = panNow) {
-  // Upright screens have spare height: tip the view down so the level sits higher, not under a sky.
-  const tilt = Math.min(2.4, Math.max(0, 1 / camera.aspect - 1) * 2) * Math.max(0, 1 - dolly / 5);
+// The camera aims up or down (metres) so the level sits centered between the HUD and
+// the bottom of the view.
+let aimNow = 0;
+let aimTarget = 0;
+function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow, pan = panNow, aim = aimNow) {
+  const tilt = aim;
   pos.set(CAM_POS.x + pan, CAM_POS.y + lift * 0.8 * (1 - over) + dolly * 0.3 + over * OVER_UP, CAM_POS.z + lift * 0.9 + dolly);
   const plainY = CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt;
   look.set(CAM_LOOK.x + pan, plainY + (OVER_LOOK_Y - tilt - plainY) * over, CAM_LOOK.z);
@@ -152,15 +151,17 @@ function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, l
 const probeLook = new THREE.Vector3();
 const FRAME_TOP = 0.58;
 const FRAME_SIDE = 0.9;
-// The rock's front edge stays above the gun.
-const FRAME_BOTTOM = -0.55;
+// The muzzle is only a stub, so the level may come down near the bottom: on upright phones
+// to just over the boosters, which run across the middle there.
+const FRAME_BOTTOM = -0.78;
+const FRAME_BOTTOM_UPRIGHT = -0.7;
 const probe = new THREE.PerspectiveCamera();
 const corner = new THREE.Vector3();
 /** How far the layout reaches across the screen (1 = the edge) from a given camera spot. */
-function spread(dolly: number, extra: number) {
+function spread(dolly: number, extra: number, aim = 0) {
   probe.copy(camera);
   probe.fov = baseFov + extra;
-  camAt(liftTarget, dolly, extra, probe.position, probeLook, overTarget, panCenter);
+  camAt(liftTarget, dolly, extra, probe.position, probeLook, overTarget, panCenter, aim);
   probe.lookAt(probeLook);
   probe.updateProjectionMatrix();
   probe.updateMatrixWorld();
@@ -176,46 +177,72 @@ function spread(dolly: number, extra: number) {
   }
   return { side, top, bottom };
 }
+let fitAim = 0;
 function fits(dolly: number, extra: number) {
-  const r = spread(dolly, extra);
-  return r.top <= FRAME_TOP && r.bottom >= FRAME_BOTTOM && r.side <= FRAME_SIDE * (upright() ? PORTRAIT_ZOOM : 1);
+  // Find the aim that centers the layout in the band, then see if it fits.
+  const bottom = upright() ? FRAME_BOTTOM_UPRIGHT : FRAME_BOTTOM;
+  const side = upright() ? 0.95 : FRAME_SIDE;
+  const mid = (FRAME_TOP + bottom) / 2;
+  const b = frameBox!;
+  const center = new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+  let aim = 0;
+  let r = spread(dolly, extra, aim);
+  for (let k = 0; k < 4; k++) {
+    const off = (r.top + r.bottom) / 2 - mid;
+    const dist = probe.position.distanceTo(center);
+    aim -= off * dist * Math.tan(THREE.MathUtils.degToRad(probe.fov) / 2);
+    r = spread(dolly, extra, aim);
+  }
+  fitAim = aim;
+  return r.top <= FRAME_TOP && r.bottom >= bottom && r.side <= side;
 }
 function updateFraming() {
   if (!frameBox) return;
   // Widen a little first (up to where the edges start to bend), then back up, then widen more.
-  // Upright phones center on the level; wide screens stay as they were.
-  panCenter = upright() ? (frameBox.min.x + frameBox.max.x) / 2 : 0;
+  // Center on the level.
+  panCenter = keepCenter ? 0 : (frameBox.min.x + frameBox.max.x) / 2;
   const easy = Math.max(0, MAX_FRAME_FOV - baseFov);
   let dolly = 0;
-  // Upright phones may also narrow the view (zoom in) when the layout has room to spare.
-  let extra = upright() ? 34 - baseFov : 0;
+  // Narrow the view (zoom in) as far as the layout allows.
+  let extra = 34 - baseFov;
   while (extra < easy && !fits(0, extra)) extra += 0.5;
   while (dolly < 12 && !fits(dolly, extra)) dolly += 0.25;
   while (extra < 14 && !fits(dolly, extra)) extra += 0.5;
   dollyTarget = dolly;
   frameTarget = extra;
-  // What spills off the sides is reachable by sliding the view.
-  const b = frameBox;
-  const over = upright() ? spread(dolly, extra).side : 0;
-  const half = over > 1 ? ((b.max.x - b.min.x) / 2) * (1 - 1 / over) + 0.3 : 0;
-  panMin = panCenter - half;
-  panMax = panCenter + half;
-  panTarget = THREE.MathUtils.clamp(panTarget, panMin, panMax);
+  panTarget = panCenter;
+  fits(dolly, extra);
+  aimTarget = fitAim;
 }
-/** Slide the view sideways (metres; it stops at the ends of the level). */
-export function panView(dx: number) {
-  panTarget = THREE.MathUtils.clamp(panTarget + dx, panMin, panMax);
-}
-/** Is there more of the level off each side of the screen? */
-export function panRoom() {
-  return { left: panNow > panMin + 0.15, right: panNow < panMax - 0.15 };
-}
-export function setFraming(box: THREE.Box3, overhead = false) {
+let keepCenter = false;
+/** Frame the camera on a layout. `straight`: stay looking straight downrange (levels with
+ *  long-range steel, laid out around the middle). */
+export function setFraming(box: THREE.Box3, overhead = false, straight = false) {
+  keepCenter = straight;
   frameBox = box.clone();
   overTarget = overhead ? 1 : 0;
-  panTarget = upright() ? (box.min.x + box.max.x) / 2 : 0;
   liftTarget = THREE.MathUtils.clamp((ROCK_Z - 1.5 - box.min.z) * 0.4, 0, 2.8);
   updateFraming();
+}
+/** For tests: how wide the framed layout is (metres), and how many pixels a metre spans
+ *  at the front of it once the camera has settled. */
+export function framingInfo() {
+  const b = frameBox;
+  if (!b) return null;
+  const pos = new THREE.Vector3();
+  const look = new THREE.Vector3();
+  const cam = camera.clone();
+  cam.fov = baseFov + frameTarget;
+  camAt(liftTarget, dollyTarget, frameTarget, pos, look, overTarget, panCenter, aimTarget);
+  cam.position.copy(pos);
+  cam.lookAt(look);
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+  const z = b.max.z;
+  const y = (b.min.y + b.max.y) / 2;
+  const a = new THREE.Vector3(panCenter - 0.5, y, z).project(cam);
+  const c = new THREE.Vector3(panCenter + 0.5, y, z).project(cam);
+  return { x0: +b.min.x.toFixed(2), x1: +b.max.x.toFixed(2), w: +(b.max.x - b.min.x).toFixed(2), h: +(b.max.y - b.min.y).toFixed(2), d: +(b.max.z - b.min.z).toFixed(2), px: +(((c.x - a.x) / 2) * viewSize().w).toFixed(1) };
 }
 const camLook = new THREE.Vector3();
 const camLookPlain = new THREE.Vector3();
@@ -340,6 +367,7 @@ export function updateCamera(dt: number) {
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
   overNow += (overTarget - overNow) * Math.min(1, dt * 4);
   panNow += (panTarget - panNow) * Math.min(1, dt * 6);
+  aimNow += (aimTarget - aimNow) * Math.min(1, dt * 4);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
   camLookPlain.copy(camLook);
   if (dt) {

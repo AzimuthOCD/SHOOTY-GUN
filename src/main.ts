@@ -29,8 +29,7 @@ import {
   poseGun,
   gunMuzzle,
   setMuzzleY,
-  panView,
-  panRoom,
+  framingInfo,
   setKillCam,
   gunRig,
   render,
@@ -412,7 +411,7 @@ const gun = {
   tint: null as string | null,
 };
 
-const aim = { active: false, pointerId: -1, target: new THREE.Vector3(0, 5, ROCK_Z), x: 0, y: 0, edge: 0, panned: false };
+const aim = { active: false, pointerId: -1, target: new THREE.Vector3(0, 5, ROCK_Z) };
 
 // ---------------------------------------------------------------- level building
 
@@ -502,6 +501,7 @@ function buildStructure(o: Top, st: Structure) {
 }
 
 function clearWorld() {
+  bridgeLoads.clear();
   shot = null;
   endKillCam();
   for (const b of blocks) {
@@ -570,13 +570,14 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
   // Work out where each row's floor is first, so a pillar knows how tall to be.
   const rows = rowsIn.map((r) => r.padEnd(cols, '.'));
   const rowH = rows.map((row) =>
-    /^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[#.]+$/.test(row) && row.includes('#') ? BEAM_T : /^[\^.]+$/.test(row) ? ROOF_H : 1,
+    /^[=.]+$/.test(row) && row.includes('=') ? PLANK_T : /^[#.]+$/.test(row) && row.includes('#') ? BEAM_T : /^[\^.]+$/.test(row) ? ROOF_H : BLOCK,
   );
   const floors: number[] = [];
   let f = o.y;
   for (let r = rows.length - 1; r >= 0; r--) {
     floors[r] = f;
-    f += rowH[r] + 0.01;
+    // Rows sit flush, so nothing starts out floating over the row below.
+    f += rowH[r] + 0.004;
   }
   for (let r = rows.length - 1; r >= 0; r--) {
     const row = rows[r];
@@ -681,8 +682,11 @@ function buildRopeBridge(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(c.x, c.y, c.z)
         .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-        .setLinearDamping(0.15)
-        .setAngularDamping(0.6),
+        // A sleeping slat lets whatever stands on it drop straight through, so slats never sleep.
+        .setCanSleep(false)
+        // Damped enough to come to rest under a load instead of rocking it off.
+        .setLinearDamping(1.2)
+        .setAngularDamping(2.5),
     );
     world.createCollider(RAPIER.ColliderDesc.cuboid(sx / 2, SLAT_T / 2, sz / 2).setDensity(7).setFriction(0.9), body);
     const mesh = makeSlat(sx, SLAT_T, sz, (sd) => L(0, SLAT_T / 2, sd * hw), RAIL_H);
@@ -735,7 +739,9 @@ function buildRopeBridge(
 
   if (br.rows?.length) {
     const mid = at(0.5, 0, SLAT_T / 2 + 0.005);
+    const before = blocks.length;
     buildRows({ x: mid.x, y: mid.y, z: mid.z, w: 1, d: 1 }, br.rows, 1);
+    for (const b of blocks.slice(before)) bridgeLoads.add(b);
   }
 }
 
@@ -836,15 +842,125 @@ function evenOut(plats: Platform[], bridges: Bridge[]) {
   return { plats: out, bridges: kept };
 }
 
+/** Roughly how tall what stands on a rock is, in metres above its top. */
+function contentHeight(p: Platform) {
+  let h = 0;
+  for (const row of p.rows ?? []) h += /^[#.]+$/.test(row) ? BEAM_T : /^[=.]+$/.test(row) ? 0.15 : BLOCK;
+  for (const st of p.structures ?? []) {
+    h = Math.max(h, st.type === 'house' ? 2.4 : st.type === 'wall' ? st.h : st.floors * (st.type === 'tower' ? 0.95 : 1) + 0.9);
+  }
+  const steelH = { ipsc: 1.9, rack: 1.3, tree: 2.3, spinner: 2, star: 2.6 } as const;
+  for (const sd of p.steel ?? []) h = Math.max(h, steelH[sd.type]);
+  return h;
+}
+
+/** Every level has to fit an upright phone without scrolling. Rocks that won't fit side by
+ *  side in this width go in rows, one behind the other like stadium seats: each row stands
+ *  far enough back and high enough up to show over the one in front. */
+const MAX_ROW_W = 8;
+// Where the camera roughly ends up on a level with several rows (above the rock tops, and
+// in front of the front rock's middle).
+const SIGHT_Y = 3.6;
+const SIGHT_Z = 18;
+const ROW_GAP = 0.6;
+function arrange(given: Platform[], givenBridges: Bridge[]) {
+  const ev = evenOut(given, givenBridges);
+  const isNear = (p: Platform) => !p.yards && !p.far;
+  const near = ev.plats.map((p, i) => i).filter((i) => isNear(ev.plats[i]));
+  const span = (idx: number[], pl: Platform[]) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const i of idx) {
+      const t = platformTop(pl[i]);
+      lo = Math.min(lo, t.x - t.w / 2);
+      hi = Math.max(hi, t.x + t.w / 2);
+    }
+    return { lo, hi };
+  };
+  const all = span(near, ev.plats);
+  if (near.length < 2 || all.hi - all.lo <= MAX_ROW_W + 0.01) return ev;
+  // Front to back, then left to right, as the level was drawn.
+  const order = near.slice().sort((a, b) => (given[a].z ?? 0) - (given[b].z ?? 0) || given[a].x - given[b].x);
+  const bridged = (a: number, b: number) => givenBridges.some((br) => (br.a === a && br.b === b) || (br.a === b && br.b === a));
+  const rows: number[][] = [];
+  let cur: number[] = [];
+  let curW = 0;
+  for (const i of order) {
+    const w = platformTop(given[i]).w;
+    const gap = cur.length && bridged(cur[cur.length - 1], i) ? 1.4 : ROW_GAP;
+    if (cur.length && curW + gap + w > MAX_ROW_W) {
+      rows.push(cur);
+      cur = [];
+      curW = 0;
+    }
+    curW += (cur.length ? (bridged(cur[cur.length - 1], i) ? 1.4 : ROW_GAP) : 0) + w;
+    cur.push(i);
+  }
+  if (cur.length) rows.push(cur);
+  const out = ev.plats.slice();
+  let z = 0;
+  let y = 0;
+  for (const row of rows) {
+    // Keep the spacing as drawn when it already fits and nothing overlaps; else pack them.
+    const drawn = row.map((i) => ({ i, x: given[i].x, w: platformTop(given[i]).w })).sort((a, b) => a.x - b.x);
+    const clear = drawn.every((d, k) => k === 0 || d.x - d.w / 2 >= drawn[k - 1].x + drawn[k - 1].w / 2 + 0.3);
+    const width = drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2 - (drawn[0].x - drawn[0].w / 2);
+    let xs: number[];
+    if (clear && width <= MAX_ROW_W) {
+      const mid = (drawn[0].x - drawn[0].w / 2 + drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2) / 2;
+      xs = drawn.map((d) => d.x - mid);
+    } else {
+      const order2 = row.map((i) => ({ i, w: platformTop(given[i]).w }));
+      const total = order2.reduce((n, d, k) => n + d.w + (k ? (bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP) : 0), 0);
+      let x = -total / 2;
+      const placed = new Map<number, number>();
+      order2.forEach((d, k) => {
+        if (k) x += bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP;
+        placed.set(d.i, x + d.w / 2);
+        x += d.w;
+      });
+      xs = drawn.map((d) => placed.get(d.i)!);
+    }
+    drawn.forEach((d, k) => (out[d.i] = { ...given[d.i], x: xs[k], z, y }));
+    // The next row stands just high enough for the camera to see it over this one's top.
+    const deep = Math.max(...row.map((i) => platformTop(given[i]).d));
+    const top = y + Math.max(...row.map((i) => contentHeight(given[i])));
+    const back = z + deep / 2;
+    z = back + 1.4 + deep / 2;
+    const toCam = SIGHT_Z + ROCK_Z - back;
+    y = Math.max(y + 0.3, top + ((top - SIGHT_Y) * 1.4) / toCam + 0.25);
+  }
+  // Long-range steel would hide behind the raised rows: stand it off to one side.
+  out.forEach((p, i) => {
+    if (!p.yards) return;
+    const side = p.x === 0 ? (i % 2 ? 1 : -1) : Math.sign(p.x);
+    out[i] = { ...p, x: side * Math.max(Math.abs(p.x), p.yards * YARD * 0.32) };
+  });
+  // Bridges only between neighbours left in the same row.
+  const rowOf = new Map<number, number>();
+  rows.forEach((r, k) => r.forEach((i) => rowOf.set(i, k)));
+  const bridges = givenBridges.filter((br) => {
+    if (!rowOf.has(br.a) || rowOf.get(br.a) !== rowOf.get(br.b)) return false;
+    const lo = Math.min(out[br.a].x, out[br.b].x);
+    const hi = Math.max(out[br.a].x, out[br.b].x);
+    return !rows[rowOf.get(br.a)!].some((i) => i !== br.a && i !== br.b && out[i].x > lo && out[i].x < hi);
+  });
+  return { plats: out, bridges };
+}
+
 /** Every body wakes the first time it touches another, so a freshly built level would
  *  spend its first second settling in front of you, and a shaky one would tip over
  *  and pay out. Run that second now, out of sight and without any of the game's rules
  *  (no breaking, no TNT, no coins), drop whatever ends up off the rock, and put the
  *  rest to sleep. */
+/** Blocks standing on rope bridges: put to sleep there, they drop through the slats. */
+const bridgeLoads = new Set<Block>();
 const SETTLE_MIN = 45;
 const SETTLE_MAX = 240;
 const vlen = (v: { x: number; y: number; z: number }) => Math.hypot(v.x, v.y, v.z);
 function settleQuietly(lowestTop: number) {
+  // Blocks are made asleep, so wake them all: anything left asleep would hang where it was put.
+  for (const b of blocks) b.body.wakeUp();
   for (let i = 0; i < SETTLE_MAX; i++) {
     stepSpinners(STEP);
     world.step(events);
@@ -866,11 +982,10 @@ function settleQuietly(lowestTop: number) {
     const r = b.body.rotation();
     b.mesh.position.set(p.x, p.y, p.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    b.body.sleep();
+    if (!bridgeLoads.has(b)) b.body.sleep();
   }
   blocks = blocks.filter((b) => !b.dead);
-  // Rope bridges sway forever on their joints; hang them still too.
-  for (const br of ropeBridges) for (const sl of br.slats) sl.body.sleep();
+  // Rope bridges stay awake: a slept slat lets whatever stands on it drop straight through.
 }
 
 function buildLevel(index: number) {
@@ -885,7 +1000,7 @@ function buildLevel(index: number) {
       structures: def.structures,
     },
   ];
-  const { plats, bridges } = evenOut(given, def.bridges ?? []);
+  const { plats, bridges } = arrange(given, def.bridges ?? []);
   const tops = plats.map(platformTop);
   setRock(tops);
   for (const t of tops) {
@@ -918,7 +1033,7 @@ function buildLevel(index: number) {
   for (const st of steels) if (!st.far) frame.union(new THREE.Box3().setFromObject(st.mesh));
   if (frame.isEmpty()) frame.set(new THREE.Vector3(-2.5, ROCK_TOP, ROCK_Z - 1), new THREE.Vector3(2.5, ROCK_TOP + 3, ROCK_Z + 1));
   // With several rocks, look down on them a little from higher up.
-  setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1);
+  setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1, plats.some((p) => p.yards || p.far));
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
@@ -2116,8 +2231,6 @@ function updateBalls(dt: number) {
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
 function setAimFromPointer(e: { clientX: number; clientY: number }) {
-  aim.x = e.clientX;
-  aim.y = e.clientY;
   aim.target.copy(
     pick(
       e.clientX,
@@ -2353,8 +2466,6 @@ canvas.addEventListener('pointerdown', (e) => {
   if (phase !== 'playing' || aim.active) return;
   aim.active = true;
   aim.pointerId = e.pointerId;
-  aim.edge = 0;
-  aim.panned = false;
   setAimFromPointer(e);
   if (rapidActive()) {
     gun.yaw = gun.targetYaw;
@@ -2375,8 +2486,6 @@ canvas.addEventListener('pointermove', (e) => {
 function endAim(e: PointerEvent, shoot: boolean) {
   if (!aim.active || e.pointerId !== aim.pointerId) return;
   aim.active = false;
-  // Let go out at the edge after sliding the view: that was looking around, not a shot.
-  if (aim.panned && edgePush(e.clientX) !== 0) shoot = false;
   if (shoot && phase === 'playing' && !rapidActive()) {
     // Snap to the exact aim so a quick tap fires where you tapped.
     gun.yaw = gun.targetYaw;
@@ -2384,38 +2493,6 @@ function endAim(e: PointerEvent, shoot: boolean) {
     fire();
   }
 }
-// Hold a finger near the side of the screen to slide the view that way (upright phones,
-// where the level is wider than the screen). A quick tap there still just shoots.
-const EDGE = 0.17;
-const EDGE_HOLD = 0.3;
-const PAN_SPEED = 7;
-function edgePush(clientX: number) {
-  const r = canvas.getBoundingClientRect();
-  const f = (clientX - r.left) / r.width;
-  if (f < EDGE) return -(EDGE - f) / EDGE - 0.4;
-  if (f > 1 - EDGE) return (f - 1 + EDGE) / EDGE + 0.4;
-  return 0;
-}
-const panLeft = document.getElementById('pan-left') as HTMLElement;
-const panRight = document.getElementById('pan-right') as HTMLElement;
-function updatePan(dt: number) {
-  const room = phase === 'playing' && !scopeMode ? panRoom() : { left: false, right: false };
-  panLeft.classList.toggle('show', room.left);
-  panRight.classList.toggle('show', room.right);
-  if (!aim.active || scopeMode || phase !== 'playing') return;
-  const push = edgePush(aim.x);
-  if (!push || (push < 0 ? !room.left : !room.right)) {
-    aim.edge = 0;
-    return;
-  }
-  aim.edge += dt;
-  if (aim.edge < EDGE_HOLD) return;
-  aim.panned = true;
-  panView(Math.min(1.4, Math.abs(push)) * Math.sign(push) * PAN_SPEED * dt);
-  // Keep aiming at whatever is under the finger as the view slides.
-  setAimFromPointer({ clientX: aim.x, clientY: aim.y });
-}
-
 canvas.addEventListener('pointerup', (e) => {
   const tap = scopePtrs.get(e.pointerId);
   if (scopeMode && tap && !tap.moved && !scopePinched && performance.now() - tap.t < 500) scopeLookAt(e.clientX, e.clientY);
@@ -3176,7 +3253,6 @@ function step(dt: number, realDt = dt) {
   }
   gun.blink = Math.max(0, gun.blink - dt * 6);
   poseGun(gun.yaw, gun.pitch, gun.recoil);
-  updatePan(realDt);
   placeMuzzle(realDt);
 
   // Loose plates fall away and are tidied up after a moment
@@ -3388,6 +3464,26 @@ void boot();
   },
   wake: wakeAll,
   camera,
+  framingInfo,
+  /** Blocks with nothing under them (floating), as [kind, x, y, z, gap]. */
+  hovering() {
+    const out: [string, number, number, number, number][] = [];
+    for (const b of blocks) {
+      if (b.dead) continue;
+      const box = new THREE.Box3().setFromObject(b.mesh);
+      const c = box.getCenter(new THREE.Vector3());
+      const hx = (box.max.x - box.min.x) * 0.3;
+      const hz = (box.max.z - box.min.z) * 0.3;
+      let best = Infinity;
+      for (const [dx, dz] of [[0, 0], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) {
+        const ray = new RAPIER.Ray({ x: c.x + dx, y: box.min.y + 0.02, z: c.z + dz }, { x: 0, y: -1, z: 0 });
+        const hit = world.castRay(ray, 3, true, undefined, undefined, undefined, b.body);
+        if (hit) best = Math.min(best, hit.timeOfImpact - 0.02);
+      }
+      if (best > 0.12) out.push([b.kind as string, +c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), +best.toFixed(2)]);
+    }
+    return out;
+  },
   /** Where the muzzle sits on screen, -1..1 each way. */
   muzzleNdc() {
     const m = gunMuzzle();
