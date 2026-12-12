@@ -29,6 +29,14 @@ export function fitUi() {
   root.classList.toggle('mq-h500', H <= 500);
   root.classList.toggle('mq-w600', W <= 600);
   root.classList.toggle('mq-w430', W <= 430);
+  // Run from the home screen, iOS reports a viewport a strip shorter than the screen,
+  // leaving a dark band along the bottom. There, size the game from the screen itself.
+  const app = (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  if (app && touch.matches && screen.width > 0 && screen.height > 0) {
+    const tall = h > w;
+    const full = (tall ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) / z;
+    root.style.setProperty('--app-h', `${Math.max(h, full)}px`);
+  } else root.style.removeProperty('--app-h');
 }
 
 fitUi();

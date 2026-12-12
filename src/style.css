@@ -11,7 +11,9 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #16163f;
+  /* Night sky above, desert sand below: if any sliver of page ever shows past the game,
+     it matches what's next to it. */
+  background: linear-gradient(#16163f 0 55%, #e9a46c 55%);
   font-family: 'Lilita One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
   color: #fff;
   overscroll-behavior: none;
@@ -22,13 +24,18 @@ body {
    sits in the same spot just off the bottom edge. Other screens get bars around it. */
 #game {
   --aspect: 1.4286;
+  /* The screen's height: the viewport, or the real screen when run from the home screen. */
+  --screen-h: var(--app-h, 100dvh);
+  --game-h: min(var(--screen-h), 100vw / var(--aspect));
   position: fixed;
-  inset: 0;
-  margin: auto;
+  left: 0;
+  right: 0;
+  top: calc((var(--screen-h) - var(--game-h)) / 2);
+  margin: 0 auto;
   width: min(100vw, 100vh * var(--aspect));
   height: min(100vh, 100vw / var(--aspect));
-  width: min(100vw, 100dvh * var(--aspect));
-  height: min(100dvh, 100vw / var(--aspect));
+  width: min(100vw, var(--screen-h) * var(--aspect));
+  height: var(--game-h);
   display: block;
   touch-action: none;
 }
@@ -36,9 +43,11 @@ body {
    pinned to the same spot on screen either way. */
 @media (orientation: portrait) {
   #game {
+    --game-h: var(--screen-h);
+    top: 0;
     width: 100vw;
     height: 100vh;
-    height: 100dvh;
+    height: var(--game-h);
   }
 }
 
