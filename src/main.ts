@@ -291,6 +291,9 @@ let phase: Phase = 'loading';
 let levelIndex = saveData.level;
 let ammo = 0;
 let startAmmo = 0;
+/** Shots a sharp player needs. Stars are your shot count against it. */
+let par = 0;
+let shotsFired = 0;
 let blocks: Block[] = [];
 let balls: Ball[] = [];
 let blasts: PendingBlast[] = [];
@@ -803,6 +806,14 @@ function buildLevel(index: number) {
     ammo = Math.ceil(steelHits * 1.2) + 2 + Math.ceil(blocks.filter(isTarget).length * 0.35);
   }
   startAmmo = ammo;
+  // Par: every hit the steel takes (three fast ones for a spinner) and every star plate,
+  // plus a smart player's count for the blocks. A puzzle's par is its ammo.
+  const blockPar = Math.ceil((blocks.filter(isTarget).length * perBlock + adobe * 0.3) * 0.75);
+  const steelPar = steels.reduce((n, st) => n + (st.spin ? 3 : st.need), 0) + plates.length;
+  par = def.exact ? def.ammo : Math.max(1, steelPar + (steels.length || plates.length ? Math.ceil(blocks.filter(isTarget).length * 0.25) : blockPar));
+  // Leave some spare past par on anything that isn't a puzzle.
+  if (!def.exact && !steels.length) par = Math.min(par, Math.max(1, Math.floor(ammo * 0.8)));
+  shotsFired = 0;
   cleared = 0;
   pendingBooster = null;
   rapidUntil = 0;
@@ -1747,6 +1758,7 @@ function fire() {
     ballByCollider.set(collider.handle, ball);
   }
 
+  if (!rapid) shotsFired++;
   if (!rapid && !saveData.kidMode) ammo--;
   tipShot();
   if (booster) {
@@ -2142,7 +2154,7 @@ function updateHud() {
   coinsEl.textContent = String(saveData.coins);
   if (saveData.coins !== lastCoins && lastCoins !== -1) bump(coinsEl.parentElement!);
   lastCoins = saveData.coins;
-  levelLabel.textContent = `LEVEL ${levelIndex + 1}`;
+  levelLabel.textContent = par ? `LEVEL ${levelIndex + 1}  ·  PAR ${par}` : `LEVEL ${levelIndex + 1}`;
   progressFill.style.width = `${totalBlocks ? (cleared / totalBlocks) * 100 : 0}%`;
   $('title-level').textContent = `LEVEL ${levelIndex + 1}`;
 
@@ -2503,8 +2515,9 @@ setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
 function win() {
   phase = 'won';
-  const ratio = ammo / startAmmo;
-  const stars = ratio >= 0.45 ? 3 : ratio >= 0.2 ? 2 : 1;
+  // At or under par: three stars. A few over: two. Any clear at all: one.
+  const stars = shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
+  $('par-line').textContent = `${shotsFired} SHOT${shotsFired === 1 ? '' : 'S'}  ·  PAR ${par}`;
   // Kid mode always has full ammo, so it gets a flat reward instead of a bonus.
   const reward = saveData.kidMode ? 10 : 10 + ammo * 2 + (stars === 3 ? 10 : 0);
   saveData.coins += reward;
