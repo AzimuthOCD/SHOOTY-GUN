@@ -646,6 +646,18 @@ export function sunTexture() {
   });
 }
 
+/** A soft round glow, white in the middle: muzzle flash. */
+export function glowTexture() {
+  return canvasTex(64, (g, s) => {
+    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grad.addColorStop(0, 'rgba(255,255,240,1)');
+    grad.addColorStop(0.3, 'rgba(255,210,120,0.8)');
+    grad.addColorStop(1, 'rgba(255,140,40,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+  });
+}
+
 /** Three-band ramp for cartoon shading. */
 export function toonRamp() {
   const data = new Uint8Array([90, 90, 90, 255, 175, 175, 175, 255, 255, 255, 255, 255]);

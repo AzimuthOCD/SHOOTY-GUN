@@ -6,8 +6,8 @@ import * as tex from './textures';
 export const ROCK_Z = -6.8;
 export const ROCK_TOP = 3;
 export const GUN_PIVOT = new THREE.Vector3(0, 2.15, 3.3);
-export const GUN_SCALE = 0.8;
-export const BARREL_LEN = 1.75 * GUN_SCALE;
+/** From the rifle's pivot (where the handguard starts) out to the face of the muzzle brake, in metres. */
+export const BARREL_LEN = 0.5;
 const CAM_POS = new THREE.Vector3(0, 3.8, 7.4);
 const CAM_LOOK = new THREE.Vector3(0, 5.4, ROCK_Z);
 
@@ -41,7 +41,6 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
 // Festive colours for the win confetti
 export const BALL_COLORS = ['#e5383b', '#ffc21a', '#1fbf63', '#d9dde8', '#2ec4c4'];
 
-const INK = new THREE.Color('#3b1f4f');
 const ramp = tex.toonRamp();
 
 function toon(params: THREE.MeshToonMaterialParameters) {
@@ -170,6 +169,7 @@ export function setFraming(box: THREE.Box3) {
   updateFraming();
 }
 const camLook = new THREE.Vector3();
+const camLookPlain = new THREE.Vector3();
 
 // ---- Rifle scope: a narrow view from the camera, 1x to 10x, aimed by dragging.
 export const SCOPE_MIN = 1;
@@ -200,6 +200,7 @@ export function scopeSight() {
 /** Opens the scope pointed at a world point (or straight ahead). */
 export function scopeOpen(target?: THREE.Vector3) {
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
+  camLookPlain.copy(camLook);
   const d = (target ?? camLook).clone().sub(camPos);
   scope.yaw = Math.atan2(-d.x, -d.z);
   scope.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
@@ -254,6 +255,7 @@ export function updateCamera(dt: number) {
   liftNow += (liftTarget - liftNow) * Math.min(1, dt * 4);
   dollyNow += (dollyTarget - dollyNow) * Math.min(1, dt * 4);
   camAt(liftNow, dollyNow, frameNow, camPos, camLook);
+  camLookPlain.copy(camLook);
   if (dt) {
     const g = Math.min(1, dt * 10);
     scope.yaw += (scope.yawT - scope.yaw) * g;
@@ -1177,136 +1179,110 @@ export function makeBallMesh(r: number, bomb: boolean) {
 
 // ---------------------------------------------------------------- gun
 
+// A plain .223 barrel with a muzzle brake, seen from behind the rifle. It rides with the
+// camera so only the last few inches of barrel and the brake ever show, poking up from the
+// bottom edge of the screen. Everything behind that is just off screen.
 export interface GunRig {
   group: THREE.Group;
-  pupils: THREE.Mesh[];
-  lids: THREE.Mesh[];
-  tank: THREE.MeshToonMaterial;
   body: THREE.Group;
+  flash: THREE.Group;
 }
+
+// The muzzle always sits at this spot on screen (right of center, low), this far out from the
+// camera, and the barrel runs back from it toward the bottom-right corner and off the screen.
+const MUZZLE_NDC = { x: 0.2, y: -0.52 };
+const MUZZLE_DEPTH = 0.55;
 
 function buildGun(): GunRig {
   const outer = new THREE.Group();
-  outer.position.copy(GUN_PIVOT);
   scene.add(outer);
-
-  // Stand: a crate with a swivel post (doesn't rotate with the gun)
-  const stand = new THREE.Group();
-  const crate = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.9, 1.5, 2, 0.08), toon({ map: blockMaps.crate }));
-  crate.position.y = -GUN_PIVOT.y + 0.45;
-  const iron = toon({ map: tex.ironTexture() });
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, GUN_PIVOT.y - 0.9, 16), iron);
-  post.position.y = -(GUN_PIVOT.y - 0.9) / 2;
-  stand.add(crate, post);
-  outer.add(stand);
-
-  // Aiming part: rotation.y is yaw, rotation.x is pitch.
+  // Aiming part: rotation.y is yaw, rotation.x is pitch. Points down -z.
   const body = new THREE.Group();
   body.rotation.order = 'YXZ';
-  body.scale.setScalar(GUN_SCALE);
   outer.add(body);
 
-  const red = toon({ map: tex.cannonBodyTexture() });
-  const darkRed = toon({ color: '#8a1424' });
-  const yellow = toon({ color: '#ffc21a', emissive: new THREE.Color('#5a3a00'), emissiveIntensity: 0.4 });
-  const ink = new THREE.MeshBasicMaterial({ color: INK });
+  const steel = toon({ color: '#3a3d43' });
+  const black = toon({ color: '#1d1f23' });
+  const ink = new THREE.MeshBasicMaterial({ color: '#08080a' });
+  const along = (g: THREE.BufferGeometry) => g.rotateX(Math.PI / 2);
 
-  const shell = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.78, 1.5, 4, 0.3), red);
-  shell.position.set(0, 0, 0.35);
-  const stripe = new THREE.Mesh(new RoundedBoxGeometry(1.03, 0.1, 1.2, 2, 0.04), yellow);
-  stripe.position.set(0, -0.16, 0.35);
-  const grip = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.7, 0.4, 2, 0.12), darkRed);
-  grip.position.set(0, -0.55, 0.75);
-  grip.rotation.x = -0.35;
-
-  // Iron barrel turned on a lathe: reinforcing ring at the breech, a taper, and a flared muzzle.
-  const profile = [
-    [0.0, 0.5], [0.27, 0.5], [0.27, 0.38], [0.24, 0.3], [0.235, -0.35], [0.22, -0.5],
-    [0.25, -0.55], [0.32, -0.62], [0.33, -0.72], [0.2, -0.72], [0.2, -0.6],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const barrelIron = toon({ map: tex.ironTexture(), side: THREE.DoubleSide });
-  const barrel = new THREE.Mesh(new THREE.LatheGeometry(profile, 28), barrelIron);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.02, -0.9);
-  const bands = [-0.62].map((z) => {
-    const b = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.022, 8, 28), yellow);
-    b.position.set(0, 0.02, z - 0.9);
-    return b;
-  });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.026, 10, 28), yellow);
-  ring.position.set(0, 0.02, -1.57);
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), ink);
-  hole.position.set(0, 0.02, -1.5);
-  hole.rotation.y = Math.PI;
-  // Holly sprig on the side
-  const hollyMat = toon({ color: '#1f9d55' });
-  const berryMat = toon({ color: '#e5383b' });
-  for (const [dx, rz] of [[-0.09, 0.6], [0.09, -0.6]] as const) {
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), hollyMat);
-    leaf.scale.set(1.4, 0.55, 0.3);
-    leaf.rotation.z = rz;
-    leaf.position.set(0.51, 0.12 + dx * 0.3, 0.1 + dx);
-    leaf.rotation.y = Math.PI / 2;
-    body.add(leaf);
+  // Free-float handguard, ending well before the screen edge.
+  const guard = new THREE.Mesh(along(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 8)), black);
+  guard.position.z = -0.1;
+  // The barrel: 0.75 inch at the muzzle, a hair fatter back by the gas block.
+  const barrel = new THREE.Mesh(along(new THREE.CylinderGeometry(0.0095, 0.0105, 0.44, 20)), steel);
+  barrel.position.z = -0.22;
+  const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.03), black);
+  gasBlock.position.set(0, 0.004, -0.2);
+  // Crush washer, then the brake: a fat can with three ports cut in each side.
+  const washer = new THREE.Mesh(along(new THREE.CylinderGeometry(0.0108, 0.0108, 0.003, 20)), steel);
+  washer.position.z = -0.442;
+  const brakeLen = 0.056;
+  const brake = new THREE.Mesh(along(new THREE.CylinderGeometry(0.0118, 0.0118, brakeLen, 20)), black);
+  brake.position.z = -0.444 - brakeLen / 2;
+  const portGeo = new THREE.BoxGeometry(0.008, 0.016, 0.009);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const port = new THREE.Mesh(portGeo, ink);
+      port.position.set(side * 0.0085, 0, -0.452 - i * 0.015);
+      body.add(port);
+    }
   }
-  const berry = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), berryMat);
-  berry.position.set(0.53, 0.16, 0.1);
-  body.add(berry, ...bands);
+  // The bore at the front face
+  const bore = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 12), ink);
+  bore.position.z = -BARREL_LEN - 0.0005;
+  bore.rotation.y = Math.PI;
+  body.add(guard, barrel, gasBlock, washer, brake, bore);
 
-  // Goo tank on top
-  const tankMat = toon({ color: '#ff4f9a', transparent: true, opacity: 0.92 });
-  const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.7, 6, 14), tankMat);
-  tank.rotation.x = Math.PI / 2;
-  tank.position.set(-0.62, 0.1, 0.3);
-  const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 12), yellow);
-  tankCap.rotation.x = Math.PI / 2;
-  tankCap.position.set(-0.62, 0.1, -0.3);
-
-  body.add(shell, stripe, grip, barrel, ring, hole, tank, tankCap);
-
-  // Santa hat, pushed to the back so it doesn't block the view down the barrel
-  const hat = santaHat(0.27);
-  hat.position.set(0.3, 0.42, 0.62);
-  hat.rotation.set(0.55, 0, -0.55);
-  body.add(hat);
-
-  // Googly eyes on the back, looking at the player
-  const pupils: THREE.Mesh[] = [];
-  const lids: THREE.Mesh[] = [];
-  const white = toon({ color: '#ffffff' });
-  for (const x of [-0.24, 0.24]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 14), white);
-    eye.scale.z = 0.5;
-    eye.position.set(x, 0.18, 1.1);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), ink);
-    pupil.position.set(x, 0.18, 1.19);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14, 0, Math.PI * 2, 0, Math.PI / 2), darkRed);
-    lid.scale.z = 0.55;
-    lid.position.set(x, 0.18, 1.1);
-    lid.visible = false;
-    body.add(eye, pupil, lid);
-    pupils.push(pupil);
-    lids.push(lid);
+  // Muzzle blast: a quick flash out the front and out each side of the brake.
+  const flash = new THREE.Group();
+  const flashMat = new THREE.SpriteMaterial({ map: tex.glowTexture(), color: '#ffd27a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const front = new THREE.Sprite(flashMat);
+  front.scale.setScalar(0.07);
+  front.position.z = -BARREL_LEN - 0.03;
+  flash.add(front);
+  for (const side of [-1, 1]) {
+    const puff = new THREE.Sprite(flashMat);
+    puff.scale.set(0.06, 0.035, 1);
+    puff.position.set(side * 0.035, 0, -0.467);
+    flash.add(puff);
   }
-
-  outer.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-  });
-  return { group: outer, pupils, lids, tank: tankMat, body };
+  flash.visible = false;
+  body.add(flash);
+  outer.traverse((o) => (o.frustumCulled = false));
+  return { group: outer, body, flash };
 }
 
 export const gunRig = buildGun();
 
-export function poseGun(yaw: number, pitch: number, recoil: number, blink: number, look: THREE.Vector2, tint: string | null) {
+const gunUp = new THREE.Vector3();
+const gunRight = new THREE.Vector3();
+const gunFwd = new THREE.Vector3();
+const gunDir = new THREE.Vector3();
+/** Where the round leaves the muzzle brake, in the world. Fixed to the camera's plain view
+ *  (not the scope's), so the barrel shows the same on every level and every screen. */
+export function gunMuzzle(out = new THREE.Vector3()) {
+  gunFwd.copy(camLookPlain).sub(camPos).normalize();
+  gunRight.crossVectors(gunFwd, camera.up).normalize();
+  gunUp.crossVectors(gunRight, gunFwd);
+  const t = Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2) * MUZZLE_DEPTH;
+  return out
+    .copy(camPos)
+    .addScaledVector(gunFwd, MUZZLE_DEPTH)
+    .addScaledVector(gunRight, MUZZLE_NDC.x * t * camera.aspect)
+    .addScaledVector(gunUp, MUZZLE_NDC.y * t);
+}
+
+export function poseGun(yaw: number, pitch: number, recoil: number) {
+  // Hide it once the scope comes up.
+  gunRig.group.visible = scope.blend < 0.35;
+  const p = pitch + recoil * recoil * 0.05;
+  gunDir.set(-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p));
+  // Hang the rifle back from the muzzle along the aim, then kick it straight back.
+  gunMuzzle(gunRig.group.position).addScaledVector(gunDir, -BARREL_LEN - recoil * 0.035);
   gunRig.body.rotation.y = yaw;
-  gunRig.body.rotation.x = pitch;
-  gunRig.body.position.set(0, 0, recoil * 0.3);
-  gunRig.lids.forEach((l) => (l.visible = blink > 0.3));
-  gunRig.pupils.forEach((p, i) => {
-    p.position.x = (i === 0 ? -0.24 : 0.24) + look.x * 0.07;
-    p.position.y = 0.18 + look.y * 0.07;
-  });
-  gunRig.tank.color.set(tint ?? '#ff4f9a');
+  gunRig.body.rotation.x = p;
+  gunRig.flash.visible = recoil > 0.8;
 }
 
 // ---------------------------------------------------------------- particles
@@ -1704,7 +1680,8 @@ export function bruiseBlock(mesh: THREE.Mesh, amount: number) {
 /** Sizes of the steel, in world units. */
 export const IPSC = { w: 0.9, h: 1.35, t: 0.07, stand: 0.35 };
 export const RACK_R = 0.24;
-export const PADDLE = { w: 0.54, h: 0.74, t: 0.06 };
+/** Dueling tree paddles: round steel on an arm that swings back on the post. */
+export const PADDLE = { r: 0.3, t: 0.05 };
 
 const steelPaint = ['#f4f1ea', '#d62839', '#1f9d55', '#ff8a1f'].map((c) => sharedToon({ color: c }));
 const steelEdge = sharedToon({ color: '#3d4452' });
@@ -1797,28 +1774,33 @@ export function addRackFrame(x: number, y: number, z: number, width: number, pla
   rock.add(g);
 }
 
-/** A dueling tree paddle. Origin at its middle. */
-export function makePaddle(index: number) {
-  const m = new THREE.Mesh(new RoundedBoxGeometry(PADDLE.w, PADDLE.h, PADDLE.t, 2, 0.04), steelPaint[index % 2 === 0 ? 1 : 2]);
-  m.castShadow = true;
+/** A dueling tree paddle: a round plate on its arm. Origin at the plate's middle; the arm runs
+ *  `reach` back toward the post on side `side` (-1 left, 1 right). */
+export function makePaddle(index: number, side: number, reach: number) {
+  const disc = new THREE.CylinderGeometry(PADDLE.r, PADDLE.r, PADDLE.t, 32);
+  disc.rotateX(Math.PI / 2);
+  const m = new THREE.Mesh(disc, [steelEdge, steelPaint[index % 2 === 0 ? 1 : 2], steelPaint[index % 2 === 0 ? 1 : 2]]);
+  // Arm from just inside the plate to the collar on the post, a little behind the plate
+  const len = reach - PADDLE.r * 0.7;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.06), frameMat);
+  arm.position.set(-side * (PADDLE.r * 0.7 + len / 2), 0, -PADDLE.t / 2 - 0.03);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 12), frameMat);
+  collar.position.set(-side * reach, 0, 0);
+  m.add(arm, collar);
+  m.traverse((o) => (o.castShadow = true));
   scene.add(m);
   return m;
 }
 
-/** A dueling tree: a post with arms out to alternate sides. The paddles hang off the arm ends. */
-export function addTreeFrame(x: number, y: number, z: number, height: number, arms: { y: number; side: number; reach: number }[]) {
+/** A dueling tree's post. The arms belong to the paddles and swing back with them. */
+export function addTreeFrame(x: number, y: number, z: number, height: number) {
   const g = new THREE.Group();
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, height, 10), frameMat);
-  post.position.set(0, height / 2, -0.12);
+  post.position.set(0, height / 2, 0);
   g.add(post);
   const foot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.9), frameMat);
-  foot.position.set(0, 0.04, -0.12);
+  foot.position.set(0, 0.04, 0);
   g.add(foot);
-  for (const a of arms) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(a.reach, 0.06, 0.06), frameMat);
-    arm.position.set((a.side * a.reach) / 2, a.y, -0.12);
-    g.add(arm);
-  }
   g.traverse((o) => (o.castShadow = true));
   g.position.set(x, y, z);
   rock.add(g);

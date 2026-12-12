@@ -5,7 +5,6 @@ import './fitui';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
 import { getLevel as getLevelDef, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
 import {
-  BARREL_LEN,
   BLOCK_COLORS,
   GUN_PIVOT,
   ROCK_TOP,
@@ -27,6 +26,8 @@ import {
   addStarTopper,
   pick,
   poseGun,
+  gunRig,
+  gunMuzzle,
   render,
   resize,
   setRock,
@@ -354,7 +355,9 @@ interface Steel {
   /** Long range steel is built bigger. */
   scale: number;
   /** Plates and paddles swing back on a hinge and stay there. */
-  fall?: { theta: number; omega: number; target: number; pivot: THREE.Vector3; off: THREE.Vector3; rests: number; done: boolean };
+  fall?: { theta: number; omega: number; target: number; axis: THREE.Vector3; pivot: THREE.Vector3; off: THREE.Vector3; rests: number; done: boolean };
+  /** Which side of its tree a paddle hangs on. */
+  side?: number;
 }
 let steels: Steel[] = [];
 const steelByCollider = new Map<number, Steel>();
@@ -946,23 +949,24 @@ function buildSteel(o: Top, sd: SteelDef, far: boolean) {
     }
     return;
   }
-  // Dueling tree: six paddles on arms out to alternate sides, low to high.
-  const arms: { y: number; side: number; reach: number }[] = [];
-  const reach = 0.68;
-  for (let i = 0; i < 6; i++) arms.push({ y: 0.8 + i * 0.5, side: i % 2 === 0 ? -1 : 1, reach });
-  addTreeFrame(x, o.y, z, 0.8 + 5 * 0.5 + 0.3, arms);
-  arms.forEach((a, i) => {
-    const pos = new THREE.Vector3(x + a.side * (reach + PADDLE.w / 2 - 0.04), o.y + a.y - PADDLE.h / 2 + 0.05, z);
-    addSteel(makePaddle(i), pos, RAPIER.ColliderDesc.cuboid(PADDLE.w / 2, PADDLE.h / 2, PADDLE.t / 2 + 0.01), {
+  // Dueling tree: six round paddles on arms out to alternate sides, low to high.
+  // Hit one and it swings back on the post, edge-on behind it.
+  const reach = 0.68 + PADDLE.r;
+  const postZ = z - 0.12;
+  addTreeFrame(x, o.y, postZ, 0.8 + 5 * 0.5 + 0.3);
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const pos = new THREE.Vector3(x + side * reach, o.y + 0.8 + i * 0.5, postZ);
+    const st = addSteel(makePaddle(i, side, reach), pos, RAPIER.ColliderDesc.cylinder(PADDLE.t / 2 + 0.01, PADDLE.r).setRotation(faceCamera), {
       size: 'paddle',
       need: 1,
       far,
       faceZ: PADDLE.t / 2,
-      // Off the end of its arm and away
-      push: new THREE.Vector3(a.side * 0.8, 0.5, -0.6),
+      push: new THREE.Vector3(0, 0, -1),
       arrowY: 0.9,
     });
-  });
+    st.side = side;
+  }
 }
 
 const steelInv = new THREE.Quaternion();
@@ -1041,13 +1045,14 @@ function stepFalls(dt: number) {
         f.done = true;
       }
     }
-    const q = new THREE.Quaternion().setFromAxisAngle(X_AXIS, f.theta);
+    const q = new THREE.Quaternion().setFromAxisAngle(f.axis, f.theta);
     const pos = f.off.clone().applyQuaternion(q).add(f.pivot);
     st.body.setNextKinematicTranslation({ x: pos.x, y: pos.y, z: pos.z });
     st.body.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
   }
 }
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** How long the ring takes to get back to you at the speed of sound. */
 function soundDelay(dist: number, _far: boolean) {
@@ -1076,9 +1081,15 @@ function knockDown(st: Steel) {
     // Plates and paddles hinge back and lie there, still on the rack or tree.
     const c = v3(st.body);
     const plate = st.size === 'plate';
-    const half = plate ? RACK_R : PADDLE.h / 2;
-    const off = new THREE.Vector3(0, plate ? half : -half, 0);
-    st.fall = { theta: 0, omega: 0, target: plate ? -1.32 : 1.25, pivot: c.clone().sub(off), off, rests: 0, done: false };
+    if (plate) {
+      const off = new THREE.Vector3(0, RACK_R, 0);
+      st.fall = { theta: 0, omega: 0, target: -1.32, axis: X_AXIS, pivot: c.clone().sub(off), off, rests: 0, done: false };
+    } else {
+      // A paddle swings in toward the post and around behind it, ending edge-on.
+      const side = st.side ?? 1;
+      const off = new THREE.Vector3(side * (0.68 + PADDLE.r), 0, 0);
+      st.fall = { theta: 0, omega: 0, target: side * (Math.PI / 2), axis: Y_AXIS, pivot: c.clone().sub(off), off, rests: 0, done: false };
+    }
     st.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
   } else {
     st.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
@@ -1706,12 +1717,13 @@ function holdAngle(yards: number) {
 
 /** Yaw and pitch that put the round through the target, so tapping something aims right at it. */
 function solveAim(t: THREE.Vector3) {
-  const d0 = t.clone().sub(GUN_PIVOT);
+  const muzzle = gunMuzzle();
+  const d0 = t.clone().sub(muzzle);
   let yaw = Math.atan2(-d0.x, -d0.z);
   let pitch = Math.atan2(d0.y, Math.hypot(d0.x, d0.z));
   for (let i = 0; i < 4; i++) {
     const dir = dirFrom(yaw, pitch);
-    const m = GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN + BALL_R);
+    const m = muzzle;
     const dx = t.x - m.x;
     const dz = t.z - m.z;
     const range = Math.hypot(dx, dz);
@@ -1749,7 +1761,7 @@ function fire() {
     const dir = sight ? dirFrom(sight.yaw + off, sight.pitch + ZERO_PITCH) : dirFrom(gun.yaw + off, gun.pitch);
     const start = sight
       ? sight.eye.clone().add(new THREE.Vector3(0, -SIGHT_H, 0)).addScaledVector(dir, 1.5)
-      : GUN_PIVOT.clone().addScaledVector(dir, BARREL_LEN + r);
+      : gunMuzzle();
     // The physics engine tops out at 400 m/s, so the round flies on its own (flyBalls) and
     // only becomes a physics body where it strikes, carrying the same punch the cannonball had.
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, start.y, start.z).setCcdEnabled(true));
@@ -2748,7 +2760,7 @@ function step(dt: number) {
     blinkTimer = 2.5 + Math.random() * 3;
   }
   gun.blink = Math.max(0, gun.blink - dt * 6);
-  poseGun(gun.yaw, gun.pitch, gun.recoil, gun.blink, gun.look, gun.tint);
+  poseGun(gun.yaw, gun.pitch, gun.recoil);
 
   // Loose plates fall away and are tidied up after a moment
   for (const p of plates) {
@@ -2802,14 +2814,18 @@ function step(dt: number) {
     const r = b.body.rotation();
     b.mesh.position.set(t.x, t.y, t.z);
     b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+    // In the air it's a bullet: only the tracer shows. The ball is what lands.
+    b.mesh.visible = !b.fly;
     const v = ballVel(b);
     const speed = v.length();
     b.tracer.visible = speed > 60;
     if (b.tracer.visible) {
       b.tracer.position.set(t.x, t.y, t.z);
       // As long as the round travels in a frame, and fat enough to see downrange
-      b.tracer.scale.z = Math.min(20, speed / 60);
-      const w = Math.max(b.r * 0.8, camera.position.distanceTo(b.tracer.position) * 0.0016 / Math.max(1, (scopeMode ? scopeZoom() : 1) * 0.35));
+      // Never longer than the way it has come, so it doesn't trail back past the camera.
+      b.tracer.scale.z = Math.min(20, speed / 60, b.age * speed);
+      const camDist = camera.position.distanceTo(b.tracer.position);
+      const w = Math.max(Math.min(b.r * 0.8, camDist * 0.012), camDist * 0.0016 / Math.max(1, (scopeMode ? scopeZoom() : 1) * 0.35));
       b.tracer.scale.x = b.tracer.scale.y = w;
       tracerDir.set(v.x, v.y, v.z).divideScalar(speed);
       b.tracer.quaternion.setFromUnitVectors(Z_AXIS, tracerDir);
@@ -2911,6 +2927,16 @@ void boot();
   },
   wake: wakeAll,
   camera,
+  /** Where the muzzle sits on screen, -1..1 each way. */
+  muzzleNdc() {
+    const m = gunMuzzle();
+    const p = m.clone().project(camera);
+    const tip = new THREE.Vector3(0, 0, -0.5);
+    (gunRig.body as THREE.Object3D).updateWorldMatrix(true, false);
+    gunRig.body.localToWorld(tip);
+    const tp = tip.clone().project(camera);
+    return { tipNdc: [+tp.x.toFixed(3), +tp.y.toFixed(3)], tip: tip.toArray().map((n) => +n.toFixed(3)), world: m.toArray().map((n) => +n.toFixed(3)), cam: camera.position.toArray().map((n) => +n.toFixed(3)), ndc: [+p.x.toFixed(3), +p.y.toFixed(3)] };
+  },
   /** Play a level made up on the spot (for testing designs). Pass null to go back. */
   custom(def: LevelDef | null) {
     testLevel = def;
