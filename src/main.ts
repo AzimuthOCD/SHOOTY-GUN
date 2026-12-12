@@ -94,6 +94,8 @@ const SIGHT_H = 0.066; // 2.6 inches of scope over the bore
 // A small, heavy round. Same momentum as the old cannonball, a fraction of the size.
 const BALL_R = 0.1;
 const MEGA_R = 0.2;
+/** How fat a normal round is when it sweeps through the air: a .223 is under 6 mm, so this stays tiny. */
+const BULLET_SWEEP = 0.004;
 // Just enough to swallow a double-registered tap; you can fire as fast as you tap.
 const FIRE_COOLDOWN = 0.04;
 const RAPID_COOLDOWN = 0.07;
@@ -860,6 +862,18 @@ function addSteel(
   return st;
 }
 
+/** The IPSC body below the head, shoulders clipped, matching the painted steel. */
+function ipscTorso(sc: number) {
+  const e = 0.015;
+  const hw = IPSC.w / 2 + e;
+  const body = IPSC.h * 0.74;
+  const outline = [[-hw, -e], [hw, -e], [hw, body * 0.78], [(IPSC.w / 2) * 0.62 + e, body + e], [-(IPSC.w / 2) * 0.62 - e, body + e], [-hw, body * 0.78]];
+  const zt = IPSC.t / 2 + e;
+  const pts: number[] = [];
+  for (const z of [-zt, zt]) for (const [x, y] of outline) pts.push(x * sc, y * sc, z * sc);
+  return new Float32Array(pts);
+}
+
 function buildSteel(o: Top, sd: SteelDef, far: boolean) {
   const x = o.x + sd.x;
   const z = o.z + (sd.z ?? 0);
@@ -877,9 +891,19 @@ function buildSteel(o: Top, sd: SteelDef, far: boolean) {
     const steel = addSteel(
       mesh,
       pos,
-      RAPIER.ColliderDesc.cuboid((IPSC.w / 2) * sc, (IPSC.h / 2) * 0.92 * sc, (IPSC.t / 2 + 0.02) * sc).setTranslation(0, (IPSC.h / 2) * 0.92 * sc, 0),
+      RAPIER.ColliderDesc.convexHull(ipscTorso(sc))!,
       { size: 'big', need: sd.hits ?? 2, far, faceZ: IPSC.t / 2 + 0.016, push: new THREE.Vector3(0, 0, -1), arrowY: (IPSC.h + 1.2) * sc, scale: sc },
     );
+    // The head is its own box, so the empty corners beside it don't count.
+    const hb = IPSC.h * 0.74;
+    const head = world.createCollider(
+      RAPIER.ColliderDesc.cuboid((0.21 + 0.015) * sc, ((IPSC.h - hb) / 2 + 0.015) * sc, (IPSC.t / 2 + 0.015) * sc)
+        .setTranslation(0, ((IPSC.h + hb) / 2) * sc, 0)
+        .setDensity(5)
+        .setActiveEvents(STEEL_GROUP_EVENTS),
+      steel.body,
+    );
+    steelByCollider.set(head.handle, steel);
     return steel;
   }
   if (sd.type === 'spinner') {
@@ -1792,13 +1816,13 @@ function flyBalls() {
     v.y -= BULLET_G * STEP;
     b.prevSpeed = v.length() * FEEL;
     const p = b.body.translation();
-    const hit = world.castShape(p, ID_Q, { x: v.x * STEP, y: v.y * STEP, z: v.z * STEP }, b.r > BALL_R ? (castMega ??= new RAPIER.Ball(MEGA_R)) : (castBall ??= new RAPIER.Ball(BALL_R)), 0, 1, true, undefined, BALL_GROUPS, undefined, b.body);
+    const hit = world.castShape(p, ID_Q, { x: v.x * STEP, y: v.y * STEP, z: v.z * STEP }, b.r > BALL_R ? (castMega ??= new RAPIER.Ball(MEGA_R)) : (castBall ??= new RAPIER.Ball(BULLET_SWEEP)), 0, 1, true, undefined, BALL_GROUPS, undefined, b.body);
     if (!hit) {
       b.body.setTranslation({ x: p.x + v.x * STEP, y: p.y + v.y * STEP, z: p.z + v.z * STEP }, true);
       continue;
     }
     // Strike: stop just short and hand it to the physics at the old cannonball's speed.
-    const t = Math.max(0, hit.time_of_impact - 0.02 / (v.length() * STEP));
+    const t = Math.max(0, hit.time_of_impact - (b.r > BALL_R ? 0.02 : BALL_R + 0.02) / (v.length() * STEP));
     b.body.setTranslation({ x: p.x + v.x * STEP * t, y: p.y + v.y * STEP * t, z: p.z + v.z * STEP * t }, true);
     b.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     const feel = v.clone().multiplyScalar(FEEL);
@@ -2881,7 +2905,7 @@ void boot();
           const t = st.body.translation();
           // A spinner's target spot is the middle of its big paddle.
           const y = steelAimPoint(st).y;
-          return { x: t.x, y, z: t.z, size: st.size, far: st.far, hits: st.hits, spin: st.spin ? +st.spin.theta.toFixed(2) : undefined };
+          return { x: t.x, y, by: t.y, sc: st.scale, z: t.z, size: st.size, far: st.far, hits: st.hits, spin: st.spin ? +st.spin.theta.toFixed(2) : undefined };
         }),
     };
   },
