@@ -2,7 +2,7 @@
 // Builds first so it always tests the current code.
 import { execSync } from 'node:child_process';
 
-const FAST = ['progress', 'hitbox', 'steel', 'longrange'];
+const FAST = ['progress', 'callouts', 'hitbox', 'steel', 'longrange'];
 const names = process.argv.slice(2).length ? process.argv.slice(2) : FAST;
 if (!process.env.SKIP_BUILD) execSync('npx vite build --logLevel error', { stdio: 'inherit' });
 let ok = true;

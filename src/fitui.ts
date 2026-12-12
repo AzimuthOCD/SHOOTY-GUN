@@ -28,6 +28,7 @@ export function fitUi() {
   root.classList.toggle('mq-h640', H <= 640);
   root.classList.toggle('mq-h500', H <= 500);
   root.classList.toggle('mq-w600', W <= 600);
+  root.classList.toggle('mq-w380', W <= 380);
 }
 
 fitUi();

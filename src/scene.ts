@@ -247,6 +247,41 @@ export function scopeMoving() {
   return Math.abs(scope.yawT - scope.yaw) + Math.abs(scope.pitchT - scope.pitch) > 0.0002;
 }
 
+// Kill cam: swings in on a collapse while the game runs in slow motion.
+const killCam = { now: 0, want: 0, target: new THREE.Vector3(), aim: new THREE.Vector3(), side: 1 };
+const killOff = new THREE.Vector3();
+/** Point the kill cam at a spot (it follows if called again), or null to come back. */
+export function setKillCam(target: THREE.Vector3 | null) {
+  if (target) {
+    if (killCam.want === 0) {
+      killCam.aim.copy(target);
+      killCam.side = target.x > 0 ? -1 : 1; // swing round from the open side
+    }
+    killCam.target.copy(target);
+    killCam.want = 1;
+  } else killCam.want = 0;
+}
+export function killCamOn() {
+  return killCam.now > 0.01;
+}
+function applyKillCam(dt: number) {
+  killCam.now += (killCam.want - killCam.now) * Math.min(1, dt * (killCam.want ? 3 : 4));
+  if (killCam.now < 0.001) {
+    killCam.now = 0;
+    return;
+  }
+  killCam.aim.lerp(killCam.target, Math.min(1, dt * 3));
+  const k = killCam.now * killCam.now * (3 - 2 * killCam.now);
+  // Halfway in, a little lower, swung off to one side.
+  killOff.copy(camPos).sub(killCam.aim);
+  const dist = Math.max(7, killOff.length() * 0.55);
+  killOff.normalize().applyAxisAngle(UP, killCam.side * 0.45).multiplyScalar(dist);
+  killOff.y = Math.max(1.2, killOff.y * 0.6);
+  camPos.lerp(killOff.add(killCam.aim), k);
+  camLook.lerp(killCam.aim, k);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+
 export function updateCamera(dt: number) {
   shake = Math.max(0, shake - dt * 2.5);
   const was = frameNow;
@@ -272,6 +307,7 @@ export function updateCamera(dt: number) {
     scope.pitch += (scope.pitchT - scope.pitch) * g;
   }
   updateSway(dt);
+  applyKillCam(dt);
   if (scope.blend > 0) {
     // Swing from the normal view to the scope's line of sight.
     const t = scope.blend * scope.blend * (3 - 2 * scope.blend);
@@ -1280,7 +1316,7 @@ export function gunPivot(out = new THREE.Vector3()) {
 
 export function poseGun(yaw: number, pitch: number, recoil: number) {
   // Hide it once the scope comes up.
-  gunRig.group.visible = scope.blend < 0.35;
+  gunRig.group.visible = scope.blend < 0.35 && killCam.now < 0.15;
   const p = pitch + recoil * recoil * 0.05;
   gunDir.set(-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p));
   // Kicks straight back into the shoulder.

@@ -1418,3 +1418,100 @@ html.mq-w600 .map-tag {
 html.mq-w600 .map-head h2 {
   font-size: 34px;
 }
+
+/* ---------------------------------------------------------------- shot callouts */
+.callout {
+  position: fixed;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) scale(var(--ui-s, 1)) rotate(-5deg);
+  animation: callout 1.6s ease-out forwards;
+}
+.callout-main {
+  font-size: 58px;
+  line-height: 1;
+  color: #ffe066;
+  -webkit-text-stroke: 7px #3b1f4f;
+  paint-order: stroke fill;
+  text-shadow: 0 7px 0 #3b1f4f;
+}
+.callout-sub {
+  font-size: 30px;
+  color: #7dff9e;
+  -webkit-text-stroke: 5px #3b1f4f;
+  paint-order: stroke fill;
+  text-shadow: 0 4px 0 #3b1f4f;
+}
+.callout-sub:empty {
+  display: none;
+}
+@keyframes callout {
+  0% { opacity: 0; scale: 0.3; }
+  12% { opacity: 1; scale: 1.15; }
+  22% { scale: 1; }
+  80% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 -30px; }
+}
+html.mq-w600 .callout-main {
+  font-size: 38px;
+  -webkit-text-stroke: 5px #3b1f4f;
+}
+html.mq-w600 .callout-sub {
+  font-size: 22px;
+}
+
+/* ---------------------------------------------------------------- quick restart */
+.restart-btn {
+  background: #ff9a3c;
+}
+.restart-icon {
+  color: #fff;
+  font-size: 32px;
+  line-height: 1;
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: 900;
+  -webkit-text-stroke: 2px #3b1f4f;
+  paint-order: stroke fill;
+  margin-top: -2px;
+}
+html.mq-w600 .restart-icon {
+  font-size: 24px;
+}
+/* Smallest phones (iPhone SE and mini, upright): five things across the top bar. */
+html.mq-w380 .round-btn {
+  width: 38px;
+  height: 38px;
+  border-width: 3px;
+}
+html.mq-w380 .restart-icon {
+  font-size: 20px;
+}
+html.mq-w380 .level-label {
+  font-size: 16px;
+}
+html.mq-w380 .progress {
+  width: 84px;
+}
+html.mq-w380 .hud-right {
+  gap: 4px;
+}
+html.mq-w380 #hud {
+  justify-content: space-between;
+}
+html.mq-w380 .hud-center {
+  position: absolute;
+  left: 50%;
+  top: 46px;
+  translate: -50% 0;
+  gap: 3px;
+}
+html.mq-w380 .level-label {
+  white-space: nowrap;
+}
+html.mq-w380 .tip {
+  top: calc(env(safe-area-inset-top) + 112px);
+}

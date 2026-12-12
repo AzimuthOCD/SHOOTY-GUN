@@ -27,6 +27,7 @@ import {
   addStarTopper,
   pick,
   poseGun,
+  setKillCam,
   gunRig,
   gunPivot,
   BARREL_LEN,
@@ -257,6 +258,24 @@ interface Ball {
   tracer: THREE.Mesh;
   /** Real velocity while the round is in flight; null once it has struck something. */
   fly: THREE.Vector3 | null;
+  /** The trigger pull it came from (a triple shot is three balls, one shot). */
+  shot: Shot;
+}
+
+/** One pull of the trigger and everything it brings down in the next few seconds. */
+interface Shot {
+  t: number;
+  /** Targets cleared so far. */
+  count: number;
+  /** Targets standing when it was fired. */
+  standing: number;
+  /** First block it struck, and how many targets were resting above it right then. */
+  struck: Block | null;
+  above: number;
+  weak: boolean;
+  slowmo: boolean;
+  /** Where the action is: the average of what came down. */
+  at: THREE.Vector3;
 }
 
 interface PendingBlast {
@@ -481,6 +500,8 @@ function buildStructure(o: Top, st: Structure) {
 }
 
 function clearWorld() {
+  shot = null;
+  endKillCam();
   for (const b of blocks) {
     // Dead ones are already gone, or lying in the desert as rubble.
     if (b.dead) continue;
@@ -1324,6 +1345,83 @@ function wakeAll() {
 // ---------------------------------------------------------------- blocks + blasts
 
 let lastPop = 0;
+// ---- Shot callouts: WEAK POINT!, chains and the slow-mo kill cam.
+/** What comes down this long after a shot still counts for it. */
+const SHOT_WINDOW = 5;
+const ONE_SHOT_BONUS = 10;
+/** Real seconds of slow motion, and how slow. */
+const KILL_CAM_TIME = 2.2;
+const KILL_CAM_SPEED = 0.25;
+let shot: Shot | null = null;
+let killCam = 0;
+
+function noteStruck(s: Shot, b: Block) {
+  if (s.struck || !isTarget(b)) return;
+  s.struck = b;
+  const p = b.body.translation();
+  // Resting on it: targets higher up and roughly over it (a lintel reaches across).
+  s.above = blocks.filter((o) => {
+    if (o === b || o.dead || !isTarget(o)) return false;
+    const q = o.body.translation();
+    return q.y > p.y + 0.3 && Math.abs(q.x - p.x) < 1.7;
+  }).length;
+}
+
+function noteClear(s: Shot, pos: THREE.Vector3) {
+  s.count++;
+  s.at.lerp(pos, 1 / s.count);
+  if (s.count < 3) return;
+  // A chain pays a coin for each piece past the second, on top of the usual one.
+  saveData.coins += 1;
+  if (!s.weak && s.struck && s.above >= 2) {
+    s.weak = true;
+    sfx.coin();
+  }
+  callout(s.weak ? 'WEAK POINT!' : `x${s.count} CHAIN`, s.weak ? `x${s.count} CHAIN  +${s.count - 2}` : `+${s.count - 2}`, s.at);
+  // Most of what was standing, in one go: slow it down and swing in to watch.
+  if (!s.slowmo && !scopeMode && s.count >= Math.max(4, Math.ceil(s.standing * 0.5))) {
+    s.slowmo = true;
+    killCam = KILL_CAM_TIME;
+  }
+  if (killCam > 0 && s === shot) setKillCam(s.at);
+}
+
+function endKillCam() {
+  killCam = 0;
+  setKillCam(null);
+}
+
+const calloutEl = document.getElementById('callout') as HTMLElement;
+const calloutMain = document.getElementById('callout-main') as HTMLElement;
+const calloutSub = document.getElementById('callout-sub') as HTMLElement;
+let calloutTimer = 0;
+const calloutPos = new THREE.Vector3();
+/** Big text over the action, right where it happened. */
+function callout(main: string, sub: string, at: THREE.Vector3 | null) {
+  const box = canvas.getBoundingClientRect();
+  let x = 0.5;
+  let y = 0.35;
+  if (at) {
+    calloutPos.copy(at).project(camera);
+    x = THREE.MathUtils.clamp((calloutPos.x + 1) / 2, 0.22, 0.78);
+    y = THREE.MathUtils.clamp((1 - calloutPos.y) / 2 - 0.12, 0.2, 0.6);
+  }
+  calloutEl.style.left = `${box.left + x * box.width}px`;
+  calloutEl.style.top = `${box.top + y * box.height}px`;
+  const fresh = calloutMain.textContent !== main || calloutEl.classList.contains('hidden');
+  calloutMain.textContent = main;
+  calloutSub.textContent = sub;
+  srLive.textContent = `${main} ${sub}`.toLowerCase();
+  calloutEl.classList.remove('hidden');
+  if (fresh) {
+    calloutEl.style.animation = 'none';
+    void calloutEl.offsetWidth;
+    calloutEl.style.animation = '';
+  } else bump(calloutSub);
+  clearTimeout(calloutTimer);
+  calloutTimer = window.setTimeout(() => calloutEl.classList.add('hidden'), 1600);
+}
+
 function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   if (b.dead) return;
   b.dead = true;
@@ -1354,6 +1452,7 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
     lastPop = time;
   }
   saveData.coins += 1;
+  if (shot && time - shot.t < SHOT_WINDOW) noteClear(shot, pos);
   wakeAll();
   updateHud();
   if (b.kind === 'tnt' && how !== 'boom') queueBlast(pos, 0);
@@ -1646,6 +1745,7 @@ function handleCollisions() {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
         } else if (otherBlock && !otherBlock.dead) {
+          noteStruck(ball.shot, otherBlock);
           if (TOUGHNESS[otherBlock.kind] === Infinity) shrugOff(otherBlock, ball);
           sfx.hit(impact / 10, HIT_MAT[otherBlock.kind]);
           batter(otherBlock, ball, impact);
@@ -1840,6 +1940,17 @@ function fire() {
   const bomb = booster === 'bomb';
 
   const sight = scopeMode ? scopeSight() : null;
+  const thisShot: Shot = {
+    t: time,
+    count: 0,
+    standing: blocks.filter((b) => !b.dead && isTarget(b)).length,
+    struck: null,
+    above: 0,
+    weak: false,
+    slowmo: false,
+    at: new THREE.Vector3(),
+  };
+  shot = thisShot;
   for (const off of spread) {
     const r = mega ? MEGA_R : BALL_R;
     // Through the scope the rifle shoots where it's zeroed: on the crosshair at 100 yards,
@@ -1874,6 +1985,7 @@ function fire() {
       lastKick: -1,
       battered: new Set(),
       fly: dir.clone().multiplyScalar(MUZZLE_V),
+      shot: thisShot,
     };
     ball.mesh.position.copy(start);
     balls.push(ball);
@@ -2188,6 +2300,10 @@ function scopeMove(e: PointerEvent) {
 
 canvas.addEventListener('pointerdown', (e) => {
   unlockAudio();
+  if (killCam > 0) {
+    endKillCam();
+    return;
+  }
   if (scopeMode) {
     scopeDown(e);
     return;
@@ -2564,6 +2680,7 @@ onButton('play-btn', () => phase === 'title' && startLevel());
 onButton('pause-btn', pause);
 onButton('resume-btn', resume);
 onButton('restart-btn', startLevel);
+onButton('hud-restart-btn', () => phase === 'playing' && startLevel());
 onButton('home-btn', goHome);
 onButton('next-btn', startLevel);
 onButton('replay-btn', () => {
@@ -2740,6 +2857,7 @@ setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
 function win() {
   phase = 'won';
+  endKillCam();
   // At or under par: three stars. A few over: two. Any clear at all: one.
   const stars = shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
   $('par-line').textContent = `${shotsFired} SHOT${shotsFired === 1 ? '' : 'S'}  ·  PAR ${par}`;
@@ -2769,6 +2887,7 @@ function win() {
 
 function lose() {
   phase = 'lost';
+  endKillCam();
   sfx.lose();
   const left = blocks.filter((b) => !b.dead && isTarget(b)).length;
   $('lose-left').textContent = `${left} block${left === 1 ? '' : 's'} left`;
@@ -2861,7 +2980,7 @@ function physicsStep() {
   handleCollisions();
 }
 
-function step(dt: number) {
+function step(dt: number, realDt = dt) {
   // The game clock stops while paused, so boosters and gusts wait for you.
   if (phase === 'paused') return;
   time += dt;
@@ -2920,7 +3039,11 @@ function step(dt: number) {
       winTimer = 1.2;
       sfx.win();
       confetti();
-      toast('SLEIGHED IT!');
+      if (shotsFired === 1) {
+        saveData.coins += ONE_SHOT_BONUS;
+        callout('ONE SHOT CLEAR!', `+${ONE_SHOT_BONUS}`, null);
+        updateHud();
+      } else toast('SLEIGHED IT!');
     }
     if (winTimer >= 0) {
       winTimer -= dt;
@@ -3042,7 +3165,18 @@ function step(dt: number) {
 
   updateEffects(dt, time);
   updateScopeUi();
-  updateCamera(dt);
+  updateCamera(realDt);
+}
+
+/** One frame of real time. During the kill cam the game runs slow; the camera doesn't. */
+function tick(dt: number) {
+  if (killCam > 0 && phase !== 'paused') {
+    killCam -= dt;
+    // Ease back up to full speed over the last half second.
+    const speed = killCam > 0.5 ? KILL_CAM_SPEED : KILL_CAM_SPEED + (1 - KILL_CAM_SPEED) * (1 - Math.max(0, killCam) / 0.5);
+    if (killCam <= 0) endKillCam();
+    step(dt * speed, dt);
+  } else step(dt);
 }
 
 /** Tests drive the clock themselves (shootyGun.advance) so results don't depend on machine speed. */
@@ -3050,7 +3184,7 @@ let manualClock = false;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!manualClock) step(dt);
+  if (!manualClock) tick(dt);
   render();
   requestAnimationFrame(frame);
 }
@@ -3091,13 +3225,19 @@ void boot();
   },
   /** Run the game forward this many seconds, as fast as the machine can. */
   advance(seconds: number) {
-    for (let i = 0; i < Math.round(seconds * 60); i++) step(STEP);
+    for (let i = 0; i < Math.round(seconds * 60); i++) tick(STEP);
   },
   save() {
     return JSON.parse(JSON.stringify(saveData));
   },
   time() {
     return time;
+  },
+  killCam() {
+    return killCam;
+  },
+  lastShot() {
+    return shot && { count: shot.count, above: shot.above, weak: shot.weak, slowmo: shot.slowmo, standing: shot.standing };
   },
   coins(n: number) {
     saveData.coins = n;
