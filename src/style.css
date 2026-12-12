@@ -12,8 +12,9 @@ body {
   height: 100%;
   overflow: hidden;
   /* Night sky above, desert sand below: if any sliver of page ever shows past the game,
-     it matches what's next to it. */
-  background: linear-gradient(#16163f 0 55%, #e9a46c 55%);
+     it matches what's next to it. The solid color matters most: run from the home screen,
+     iOS fills a strip along the bottom, outside the page, with it (white if unset). */
+  background: #ef9a5e linear-gradient(#16163f 0 55%, #ef9a5e 55%);
   font-family: 'Lilita One', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
   color: #fff;
   overscroll-behavior: none;

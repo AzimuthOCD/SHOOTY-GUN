@@ -28,6 +28,7 @@ import {
   pick,
   poseGun,
   gunMuzzle,
+  setMuzzleY,
   panView,
   panRoom,
   setKillCam,
@@ -2446,6 +2447,20 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const hud = $('hud');
 const boostersEl = $('boosters');
+// The muzzle pokes up at the bottom middle, just above the booster row when that row
+// runs across the middle (phones), else near the bottom edge.
+let muzzleCheck = 0;
+function placeMuzzle(dt: number) {
+  muzzleCheck -= dt;
+  if (muzzleCheck > 0) return;
+  muzzleCheck = 0.5;
+  const c = canvas.getBoundingClientRect();
+  if (!c.height) return;
+  const b = boostersEl.getBoundingClientRect();
+  const mid = c.left + c.width / 2;
+  const blocks = b.height > 0 && b.left < mid && b.right > mid && b.top < c.bottom;
+  setMuzzleY(blocks ? -(((b.top - 22 - c.top) / c.height) * 2 - 1) : -0.88);
+}
 const titleScreen = $('title-screen');
 const pauseScreen = $('pause-screen');
 const winScreen = $('win-screen');
@@ -3162,6 +3177,7 @@ function step(dt: number, realDt = dt) {
   gun.blink = Math.max(0, gun.blink - dt * 6);
   poseGun(gun.yaw, gun.pitch, gun.recoil);
   updatePan(realDt);
+  placeMuzzle(realDt);
 
   // Loose plates fall away and are tidied up after a moment
   for (const p of plates) {

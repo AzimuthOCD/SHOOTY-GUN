@@ -1271,14 +1271,20 @@ export interface GunRig {
   flash: THREE.Group;
 }
 
-// The rifle pivots at the shooter's shoulder: just off the bottom-right corner of the view,
-// in camera terms (right, up, forward, metres). From there only the end of the barrel and the
-// brake reach into the picture, always pointing from the corner toward the aim.
-const SHOULDER = { fwd: 0.12 };
+// Only the muzzle shows: a small stub poking up at the bottom middle of the screen,
+// pointing straight ahead and barely turning toward the aim.
+// The barrel looks this thick on every screen (its radius, as a share of half the screen
+// height): the rifle sits as far out as it takes, so zoomed-in phone views don't fatten it.
+const GUN_SIZE = 0.012;
+const MUZZLE_R = 0.0118;
 // The muzzle sits dead center, this far down the screen (-1 is the bottom edge).
-const MUZZLE_Y = -0.75;
+// main.ts moves it to just clear the booster buttons.
+let muzzleY = -0.88;
+export function setMuzzleY(y: number) {
+  muzzleY = THREE.MathUtils.clamp(y, -0.95, -0.6);
+}
 // How much the barrel turns toward the aim. Tiny, so it barely moves.
-const AIM_FOLLOW = 0.1;
+const AIM_FOLLOW = 0.04;
 
 function buildGun(): GunRig {
   const outer = new THREE.Group();
@@ -1352,9 +1358,14 @@ export function gunPivot(out = new THREE.Vector3()) {
   gunFwd.copy(camLookPlain).sub(camPos).normalize();
   gunRight.crossVectors(gunFwd, camera.up).normalize();
   gunUp.crossVectors(gunRight, gunFwd);
-  // Low enough that the muzzle lands at MUZZLE_Y on this screen's (unzoomed) view.
-  const down = Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2) * -MUZZLE_Y * (SHOULDER.fwd + BARREL_LEN);
-  return out.copy(camPos).addScaledVector(gunFwd, SHOULDER.fwd).addScaledVector(gunUp, -down);
+  // Far enough out to look GUN_SIZE thick, low enough that the muzzle lands at muzzleY
+  // on this screen's (unzoomed) view.
+  const t = Math.tan(THREE.MathUtils.degToRad(baseFov + frameNow) / 2);
+  const reach = MUZZLE_R / (GUN_SIZE * t);
+  return out
+    .copy(camPos)
+    .addScaledVector(gunFwd, reach - BARREL_LEN)
+    .addScaledVector(gunUp, t * muzzleY * reach);
 }
 /** Where rounds leave from: the muzzle with the barrel at rest, straight ahead. */
 export function gunMuzzle(out = new THREE.Vector3()) {
@@ -1369,9 +1380,9 @@ export function poseGun(yaw: number, pitch: number, recoil: number) {
   const restYaw = Math.atan2(-gunFwd.x, -gunFwd.z);
   const restPitch = Math.asin(THREE.MathUtils.clamp(gunFwd.y, -1, 1));
   const dy = Math.atan2(Math.sin(yaw - restYaw), Math.cos(yaw - restYaw));
-  const lean = (d: number) => THREE.MathUtils.clamp(d * AIM_FOLLOW, -0.04, 0.04);
+  const lean = (d: number) => THREE.MathUtils.clamp(d * AIM_FOLLOW, -0.012, 0.012);
   const y = restYaw + lean(dy);
-  const p = restPitch + lean(pitch - restPitch) + recoil * recoil * 0.05;
+  const p = restPitch + lean(pitch - restPitch) + recoil * recoil * 0.02;
   gunDir.set(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
   // Kicks straight back into the shoulder.
   gunRig.group.position.addScaledVector(gunDir, -recoil * 0.035);
