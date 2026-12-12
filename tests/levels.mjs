@@ -1,0 +1,36 @@
+// Every block level has at least 20 targets, the game builds what the level file says
+// (bar the odd piece the settle drops), and a level stands still until it's shot.
+import { startGame, suite } from './harness.mjs';
+
+const MIN = 20;
+const SAMPLE = [1, 2, 3, 5, 7, 8, 10, 12, 15, 22, 23, 29, 31, 33, 39, 42, 64, 65, 66, 72, 84, 126, 148, 166, 441, 442, 444, 445, 601];
+
+export default async function run() {
+  const t = suite('levels');
+  const g = await startGame();
+  // From the level file alone: the first 600 levels.
+  const small = await g.page.evaluate(([min]) => {
+    const out = [];
+    for (let n = 1; n <= 600; n++) {
+      const d = window.shootyGun.levelDef(n);
+      const blocky = d.rows.length || d.structures || (d.platforms ?? []).some((p) => p.rows?.length || p.structures);
+      if (blocky && !d.stage && window.shootyGun.countTargets(d) < min) out.push(n);
+    }
+    return out;
+  }, [MIN]);
+  t.check(small.length === 0, `every block level in 1 to 600 has ${MIN}+ targets${small.length ? `, short: ${small.join(' ')}` : ''}`);
+
+  for (const n of SAMPLE) {
+    await g.call('level', n);
+    await g.advance(0.1);
+    const built = (await g.state()).blocks.filter((b) => b.kind !== 'weight' && b.kind !== 'steel').length;
+    const want = await g.page.evaluate((n) => window.shootyGun.countTargets(window.shootyGun.levelDef(n)), n);
+    await g.advance(5);
+    const after = (await g.state()).blocks.filter((b) => b.kind !== 'weight' && b.kind !== 'steel').length;
+    // The hidden settle may drop the odd piece that wouldn't stay put; never many.
+    t.check(built >= Math.max(MIN, want * 0.93) && after === built, `level ${n}: ${built} built of ${want}, ${after} still standing after 5 s`);
+  }
+  t.check(g.errors.length === 0, `no page errors ${g.errors.join('; ')}`);
+  await g.close();
+  return t.done();
+}

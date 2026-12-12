@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import './style.css';
 import './fitui';
 import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
-import { getLevel as getLevelDef, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
+import { getLevel as getLevelDef, countTargets, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
 import {
   BLOCK_COLORS,
   GUN_PIVOT,
@@ -422,7 +422,8 @@ function v3(b: RAPIER.RigidBody) {
 function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h: number, d: number) {
   const p = PROPS[kind];
   const body = world.createRigidBody(
-    RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setSleeping(true).setAngularDamping(0.3),
+    // Snowballs get rolling drag, or one nudged on top of a stack would roll off by itself.
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setSleeping(true).setAngularDamping(kind === 'snowball' ? 2.5 : 0.3),
   );
   const shape =
     kind === 'barrel' || kind === 'pillar'
@@ -467,18 +468,17 @@ function buildHouse(o: Top, cx: number, W: number, D: number) {
   addLights(roof.mesh, -rw / 2 + 0.1, rw / 2 - 0.1, -rh / 2 + 0.02, rd / 2 + 0.04);
 }
 
-/** Office: each floor is two big halves. Skyscraper: one block per floor, star on top. */
+/** Office and skyscraper: each floor is two halves, side by side. The skyscraper has a star on top. */
 function buildHighRise(o: Top, cx: number, W: number, D: number, floors: number, tower: boolean) {
   const fh = tower ? 0.95 : 1.0;
   let y = o.y;
-  let top: Block | null = null;
+  let topFloor: Block[] = [];
   for (let f = 0; f < floors; f++) {
-    if (tower) top = addBlock('tower', cx, y + fh / 2 + GAP, o.z, W, fh, D);
-    else for (const s of [-1, 1]) top = addBlock('office', cx + (s * W) / 4, y + fh / 2 + GAP, o.z, W / 2 - GAP, fh, D);
+    topFloor = [-1, 1].map((s) => addBlock(tower ? 'tower' : 'office', cx + (s * W) / 4, y + fh / 2 + GAP, o.z, W / 2 - GAP, fh, D));
     y += fh + GAP * 2;
   }
   if (tower) {
-    if (top) addLights(top.mesh, -W / 2 + 0.05, W / 2 - 0.05, fh / 2 - 0.02, D / 2 + 0.04);
+    for (const half of topFloor) addLights(half.mesh, -W / 4 + 0.03, W / 4 - 0.03, fh / 2 - 0.02, D / 2 + 0.04);
     const spire = addBlock('steel', cx, y + 0.4 + GAP, o.z, 0.32, 0.8, 0.32);
     addStarTopper(spire.mesh, 0.4);
   } else {
@@ -834,6 +834,43 @@ function evenOut(plats: Platform[], bridges: Bridge[]) {
   return { plats: out, bridges: kept };
 }
 
+/** Every body wakes the first time it touches another, so a freshly built level would
+ *  spend its first second settling in front of you, and a shaky one would tip over
+ *  and pay out. Run that second now, out of sight and without any of the game's rules
+ *  (no breaking, no TNT, no coins), drop whatever ends up off the rock, and put the
+ *  rest to sleep. */
+const SETTLE_MIN = 45;
+const SETTLE_MAX = 240;
+const vlen = (v: { x: number; y: number; z: number }) => Math.hypot(v.x, v.y, v.z);
+function settleQuietly(lowestTop: number) {
+  for (let i = 0; i < SETTLE_MAX; i++) {
+    stepSpinners(STEP);
+    world.step(events);
+    events.drainCollisionEvents(() => {});
+    // Done once nothing is still moving.
+    if (i >= SETTLE_MIN && blocks.every((b) => b.body.isSleeping() || vlen(b.body.linvel()) < 0.05)) break;
+  }
+  for (const b of blocks) {
+    const p = b.body.translation();
+    // Below the lowest rock top means it came off a rock; still moving means it's on its way.
+    const moving = !b.body.isSleeping() && vlen(b.body.linvel()) > 0.3;
+    if (p.y < lowestTop || moving || Math.abs(p.x) > 30 || Math.abs(p.z - ROCK_Z) > 30) {
+      b.dead = true;
+      for (const [h, x] of blockByCollider) if (x === b) blockByCollider.delete(h);
+      world.removeRigidBody(b.body);
+      disposeMesh(b.mesh);
+      continue;
+    }
+    const r = b.body.rotation();
+    b.mesh.position.set(p.x, p.y, p.z);
+    b.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+    b.body.sleep();
+  }
+  blocks = blocks.filter((b) => !b.dead);
+  // Rope bridges sway forever on their joints; hang them still too.
+  for (const br of ropeBridges) for (const sl of br.slats) sl.body.sleep();
+}
+
 function buildLevel(index: number) {
   clearWorld();
   const def = getLevel(index);
@@ -864,6 +901,7 @@ function buildLevel(index: number) {
   for (const br of bridges) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
+  settleQuietly(nearTops.length ? Math.min(...nearTops.map((t) => t.y)) : -1);
 
   pickWind(index, tops.some((t) => t.yards));
   totalBlocks = blocks.filter(isTarget).length + plates.length + steels.length;
@@ -882,14 +920,17 @@ function buildLevel(index: number) {
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
-  // Each extra rock is more aiming, so a couple more shots for each.
-  const perBlock = tops.length > 1 ? 0.4 : 0.3;
-  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + 2)) + (tops.length - 1) * 2;
-  // The deeper you get, the less slack: from level 7 less ammo each level, down to
-  // about two thirds. Puzzles, steel and spinners set their own.
-  if (!steels.length && !def.star) ammo = Math.ceil(ammo * (1 - THREE.MathUtils.clamp((index - 6) * 0.015, 0, 0.35)));
+  // Each extra rock is more aiming, so a couple more shots for each. The first ten
+  // levels are generous while you learn. Building floors topple without leaving the
+  // rock, so they cost a little more each.
+  const perBlock = (tops.length > 1 ? 0.4 : 0.33) + Math.max(0, 10 - index) * 0.025;
+  const floorsOf = blocks.filter((b) => b.kind === 'tower' || b.kind === 'office' || b.kind === 'house' || b.kind === 'shingle').length;
+  ammo = Math.max(def.ammo, Math.ceil(totalBlocks * perBlock + adobe * 0.3 + floorsOf * 0.2 + 3)) + (tops.length - 1) * 2;
+  // The deeper you get, the less slack: from level 7 a little less ammo each level,
+  // down to three quarters. Puzzles, steel and spinners set their own.
+  if (!steels.length && !def.star) ammo = Math.ceil(ammo * (1 - THREE.MathUtils.clamp((index - 6) * 0.01, 0, 0.25)));
   // Puzzles: the ammo is the puzzle. No cushion.
-  if (def.exact) ammo = def.ammo;
+  if (def.par !== undefined) ammo = def.ammo;
   // Steel stages: every hit it takes (three fast ones for a spinner), a few spare, plus
   // a little for any blocks on the stage.
   if (steels.length) {
@@ -899,11 +940,11 @@ function buildLevel(index: number) {
   startAmmo = ammo;
   // Par: every hit the steel takes (three fast ones for a spinner) and every star plate,
   // plus a smart player's count for the blocks. A puzzle's par is its ammo.
-  const blockPar = Math.ceil((blocks.filter(isTarget).length * perBlock + adobe * 0.3) * 0.75);
+  const blockPar = Math.ceil((blocks.filter(isTarget).length * perBlock + adobe * 0.3 + floorsOf * 0.2) * 0.7);
   const steelPar = steels.reduce((n, st) => n + (st.spin ? 3 : st.need), 0) + plates.length;
-  par = def.exact ? def.ammo : Math.max(1, steelPar + (steels.length || plates.length ? Math.ceil(blocks.filter(isTarget).length * 0.25) : blockPar));
+  par = def.par ?? Math.max(1, steelPar + (steels.length || plates.length ? Math.ceil(blocks.filter(isTarget).length * 0.25) : blockPar));
   // Leave some spare past par on anything that isn't a puzzle.
-  if (!def.exact && !steels.length) par = Math.min(par, Math.max(1, Math.floor(ammo * 0.8)));
+  if (def.par === undefined && !steels.length) par = Math.min(par, Math.max(1, Math.floor(ammo * 0.8)));
   shotsFired = 0;
   cleared = 0;
   pendingBooster = null;
@@ -1354,6 +1395,7 @@ const KILL_CAM_TIME = 2.2;
 const KILL_CAM_SPEED = 0.25;
 let shot: Shot | null = null;
 let killCam = 0;
+let killCamAllowed = true; // tests that play many levels turn it off
 
 function noteStruck(s: Shot, b: Block) {
   if (s.struck || !isTarget(b)) return;
@@ -1379,7 +1421,7 @@ function noteClear(s: Shot, pos: THREE.Vector3) {
   }
   callout(s.weak ? 'WEAK POINT!' : `x${s.count} CHAIN`, s.weak ? `x${s.count} CHAIN  +${s.count - 2}` : `+${s.count - 2}`, s.at);
   // Most of what was standing, in one go: slow it down and swing in to watch.
-  if (!s.slowmo && !scopeMode && s.count >= Math.max(4, Math.ceil(s.standing * 0.5))) {
+  if (!s.slowmo && !scopeMode && killCamAllowed && s.count >= Math.max(4, Math.ceil(s.standing * 0.5))) {
     s.slowmo = true;
     killCam = KILL_CAM_TIME;
   }
@@ -3230,10 +3272,22 @@ void boot();
   save() {
     return JSON.parse(JSON.stringify(saveData));
   },
+  levelDef(n: number) {
+    return getLevelDef(Math.max(0, n - 1));
+  },
+  countTargets(def: LevelDef) {
+    return countTargets(def);
+  },
+  /** Blocks not asleep right now. */
+  awake() {
+    const up = blocks.filter((b) => !b.dead && !b.body.isSleeping());
+    return { n: up.length, first: up.slice(0, 3).map((b) => { const p = b.body.translation(); const v = b.body.linvel(); return `${b.kind}@${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)} v${Math.hypot(v.x, v.y, v.z).toFixed(2)}`; }), balls: balls.length, rubble: rubble.length };
+  },
   time() {
     return time;
   },
-  killCam() {
+  killCam(allow?: boolean) {
+    if (allow !== undefined) killCamAllowed = allow;
     return killCam;
   },
   lastShot() {

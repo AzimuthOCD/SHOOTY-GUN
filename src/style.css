@@ -1481,37 +1481,40 @@ html.mq-w600 .callout-sub {
 html.mq-w600 .restart-icon {
   font-size: 24px;
 }
-/* Smallest phones (iPhone SE and mini, upright): five things across the top bar. */
-html.mq-w380 .round-btn {
+/* Phones held upright (every iPhone): five things across the top bar. */
+html.mq-w430 .round-btn {
   width: 38px;
   height: 38px;
   border-width: 3px;
 }
-html.mq-w380 .restart-icon {
+html.mq-w430 .restart-icon {
   font-size: 20px;
 }
-html.mq-w380 .level-label {
+html.mq-w430 .level-label {
   font-size: 16px;
 }
-html.mq-w380 .progress {
+html.mq-w430 .progress {
   width: 84px;
 }
-html.mq-w380 .hud-right {
+html.mq-w430 .hud-right {
   gap: 4px;
 }
-html.mq-w380 #hud {
+html.mq-w430 #hud {
   justify-content: space-between;
 }
-html.mq-w380 .hud-center {
+html.mq-w430 .hud-center {
   position: absolute;
   left: 50%;
   top: 46px;
   translate: -50% 0;
   gap: 3px;
 }
-html.mq-w380 .level-label {
+html.mq-w430 .level-label {
   white-space: nowrap;
 }
-html.mq-w380 .tip {
-  top: calc(env(safe-area-inset-top) + 112px);
+/* Upright phones have spare sand at the bottom: the tip goes there, off the structure. */
+html.mq-w430 .tip {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + 112px);
+  transform-origin: 50% 100%;
 }

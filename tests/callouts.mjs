@@ -38,17 +38,18 @@ export default async function run() {
   // Tapping skips it.
   await g.call('level', 6);
   await g.advance(2.5);
+  const full = (await g.state()).ammo;
   await g.call('shootAt', pillar.x, pillar.y - 1, pillar.z + 0.45);
   for (let i = 0; i < 40 && !((await g.call('killCam')) > 0); i++) await g.advance(0.1);
   await page.mouse.click(500, 400);
   t.check((await g.call('killCam')) <= 0, 'a tap skips the kill cam');
-  t.check((await g.state()).ammo === 1, 'the skip tap does not fire');
+  t.check((await g.state()).ammo === full - 1, 'the skip tap does not fire');
 
   // Quick restart puts the level back as it started.
   await page.click('#hud-restart-btn');
   await g.advance(0.5);
   const r = await g.state();
-  t.check(r.phase === 'playing' && r.ammo === 2, `restart refills ammo (${r.ammo}) and keeps playing`);
+  t.check(r.phase === 'playing' && r.ammo === full, `restart refills ammo (${r.ammo}) and keeps playing`);
 
   // One crate, one round: ONE SHOT CLEAR!
   await g.call('custom', { name: 'TEST', ammo: 3, depth: 1, rows: ['C'] });

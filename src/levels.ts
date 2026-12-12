@@ -67,10 +67,10 @@ export interface Bridge {
 export interface LevelDef {
   ammo: number;
   /** Puzzle levels: the name shows as the level starts, the tip in a banner under it,
-   *  and `exact` means the ammo is exactly `ammo`, with no cushion added. */
+   *  and `par` fixes the par (the known solution); the ammo is then exactly `ammo`. */
   name?: string;
   tip?: string;
-  exact?: boolean;
+  par?: number;
   depth: number;
   rows: string[];
   /** A practical-shooting stage: its name shows when it starts. */
@@ -267,150 +267,120 @@ const STAGES: LevelDef[] = [
 // Puzzle levels: each one has a right way in, and the ammo to match. Every one is built
 // around a weak point: find the leg, the layer or the charge that holds it all up.
 const PUZZLES: LevelDef[] = [
-  {
-    name: 'LINTEL',
-    tip: 'Concrete is heavy. Take out what holds it up and let it fall.',
-    ammo: 2,
-    exact: true,
-    depth: 1,
-    rows: ['SCS', 'SCS', '###', '|.|', '|.|', 'P.P'],
-  },
-  {
-    name: 'POWDER KEG',
-    tip: 'A long fall breaks anything. TNT most of all.',
-    ammo: 2,
-    exact: true,
-    depth: 1,
-    rows: ['.T.', '.G.', '.G.', 'SGS'],
-  },
-  {
-    name: 'HEAVY TOP',
-    tip: "A one-ton weight crushes whatever it lands on. It doesn't count, and you can't break it.",
-    ammo: 4,
-    exact: true,
-    depth: 1,
-    rows: ['WWW', 'GGG', 'CCC', 'CCC', 'CCC'],
-  },
-  { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 3, exact: true, depth: 1, rows: ['SSS', 'STS', 'SSS', '###', '|.|', 'P.P'] },
-  { name: 'DEAD WEIGHT', ammo: 3, exact: true, depth: 1, rows: ['W.W', 'G.G', 'S.S', 'S.S'] },
-  {
-    name: 'ICE SHELF',
-    tip: 'Ice never breaks. It slides. Knock the legs out and watch it skate.',
-    ammo: 4,
-    exact: true,
-    depth: 1,
-    rows: ['SSSS', 'IIII', '####', 'G..G', 'G..G'],
-  },
-  { name: 'BALANCE', tip: 'One post. Tip it.', ammo: 3, exact: true, depth: 1, rows: ['S...S', '#####', '..|..', '..|..', '..P..'] },
-  { name: 'LOG ROLL', ammo: 4, exact: true, depth: 1, rows: ['L.L.L', '#####', 'G...G', 'G...G'] },
-  { name: 'LOAD BEARING', ammo: 4, exact: true, depth: 1, rows: ['SSSSS', 'IIIII', '#####', 'W...G', 'W...G', 'W...G'] },
+  { name: 'LINTEL', tip: 'Concrete is heavy. Take out what holds it up and let it fall.', ammo: 5, par: 2, depth: 1, rows: ['CCSCC', 'CSCSC', 'CCSCC', 'CSCSC', '#####', '|...|', '|...|', 'P...P'] },
+  { name: 'POWDER KEG', tip: 'Drop the TNT.', ammo: 7, par: 4, depth: 1, rows: ['CCCCC', 'CCTCC', 'CSGSC', 'CSGSC', 'SSGSS'] },
+  { name: 'HEAVY TOP', tip: 'Those weights are a ton each. Let them through.', ammo: 6, par: 3, depth: 1, rows: ['WWWWW', 'GGGGG', 'CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
+  { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 4, par: 1, depth: 1, rows: ['SSSSS', 'SSSSS', 'SSTSS', 'SSSSS', '#####', '|...|', 'P...P'] },
+  { name: 'DEAD WEIGHT', tip: 'A falling ton crushes stone.', ammo: 9, par: 5, depth: 1, rows: ['W...W', 'G...G', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS'] },
+  { name: 'ICE SHELF', tip: 'Ice is slippery. Tilt the shelf.', ammo: 6, par: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'CSCSC', 'IIIII', '#####', 'G...G', 'G...G', 'G...G'] },
+  { name: 'BALANCE', tip: 'One post. Tip it.', ammo: 5, par: 2, depth: 1, rows: ['CCC.CCC', 'CCC.CCC', 'SCC.CCS', '#######', '...|...', '...|...', '...P...'] },
+  { name: 'LOG ROLL', tip: 'Logs roll. Give them a slope.', ammo: 9, par: 5, depth: 1, rows: ['L.L.L.L', 'CCCCCCC', 'CSCSCSC', '#######', 'G.....G', 'G.....G', 'G.....G'] },
+  { name: 'LOAD BEARING', tip: 'Iron on one side, glass on the other.', ammo: 5, par: 2, depth: 1, rows: ['CCCCC', 'SCSCS', 'CCCCC', 'IIIII', '#####', 'W...G', 'W...G', 'W...G'] },
   {
     name: 'COUNTING HOUSE',
-    ammo: 6,
-    exact: true,
+    tip: 'Two vaults. Each has a weak spot.',
+    ammo: 16,
+    par: 10,
     depth: 1,
     rows: [],
     platforms: [
-      { x: -2.6, depth: 1, rows: ['.T.', '.G.', '.G.', 'SGS'] },
-      { x: 2.4, z: 4, y: 2.4, depth: 1, rows: ['SSS', 'III', '###', 'G.G'] },
+      { x: -3, depth: 1, rows: ['CCTCC', 'CSGSC', 'CSGSC', 'SSGSS'] },
+      { x: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'IIIII', '#####', 'G...G'] },
     ],
   },
 ];
 
+// Every block level has at least 20 targets, and they get bigger as you go.
 export const LEVELS: LevelDef[] = [
-  { ammo: 10, depth: 1, rows: ['C.C.C', 'C.C.C', 'C.C.C'] },
-  { ammo: 10, depth: 2, rows: ['.C.', '.C.', 'CCC', 'CCC'] },
+  { ammo: 10, depth: 1, rows: ['CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
+  { ammo: 10, depth: 2, rows: ['..C..', '.CCC.', 'CCCCC', 'CCCCC'] },
   // A table: knock a leg out and the load comes down
-  { ammo: 9, depth: 2, rows: ['CCC', 'CCC', '###', '|.|', 'P.P'] },
-  // Drywall on studs
+  { ammo: 9, depth: 2, rows: ['CCCCC', 'CCCCC', 'CGCGC', '#####', '|...|', 'P...P'] },
+  { ammo: 10, depth: 2, rows: ['GGGGG', 'CCCCC', 'CBCBC', 'CCCCC'] },
+  { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC', 'CCCCC'] },
+  { ammo: 11, depth: 2, rows: ['SCSCS', 'CGCGC', '#####', 'G...G', 'G...G', 'CCCCC'] },
+  // A street: a house between two towers
   {
-    ammo: 6,
-    depth: 1,
+    ammo: 10,
+    depth: 2,
     rows: [],
-    width: 5,
+    width: 8,
     structures: [
-      { type: 'wall', x: -1.2, w: 2, h: 1.8 },
-      { type: 'wall', x: 1.2, w: 2, h: 2.4 },
+      { type: 'tower', x: -2.7, w: 1.8, d: 1.8, floors: 7 },
+      { type: 'house', x: 0, w: 2.6, d: 2 },
+      { type: 'tower', x: 2.7, w: 1.8, d: 1.8, floors: 5 },
     ],
   },
-  { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC'] },
-  { ammo: 11, depth: 1, rows: ['SCS', 'CGC', '###', 'G.G', 'G.G', 'CCC'] },
-  { ammo: 7, depth: 2, rows: [], width: 5, structures: [{ type: 'house', x: 0, w: 3.5, d: 2 }] },
   // Twin rocks with a bridge
   {
     ammo: 12,
     depth: 2,
     rows: [],
     platforms: [
-      { x: -3.1, rows: ['.C.', 'CCC', 'CCC'] },
-      { x: 3.1, rows: ['.C.', 'CCC', 'CCC'] },
+      { x: -3.4, rows: ['.CC.', 'CCCC', 'CGCC'] },
+      { x: 3.4, rows: ['.CC.', 'CCCC', 'CCGC'] },
     ],
     bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
   },
-  { ammo: 12, depth: 2, rows: ['.B.', 'BBB', '###', '|.|', '|.|', 'P.P', 'CCC'] },
-  { ammo: 12, depth: 2, rows: ['.O.', '.C.', 'OCO', '|C|', 'PCP', 'CCC'] },
-  { ammo: 12, depth: 1, rows: ['.C.', 'CTC', 'SSS', '###', '|.|', 'P.P', 'CCC'] },
-  // Two tiers: a low wall in front, a tower up high behind it
+  { ammo: 12, depth: 2, rows: ['.B.B.', 'BBBBB', '#####', '|...|', '|...|', 'P...P', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['.O.O.', '.C.C.', 'OCOCO', '|C|C|', 'PCPCP', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['.CCC.', 'CCTCC', 'SSSSS', '#####', '|...|', 'P...P', 'CCCCC'] },
+  // Two rocks: a low wall in front, a tower off to the side behind it
   {
     ammo: 14,
     depth: 2,
     rows: [],
     platforms: [
       { x: 0, rows: ['C.C.C', 'CCCCC'] },
-      { x: 0, z: 5, y: 2.6, rows: ['.B.', 'CGC', 'CCC', 'CTC', 'CCC'] },
+      { x: 0, z: 5, rows: ['.B.', 'CGC', 'CCC', 'CTC', 'CCC'] },
     ],
-    bridges: [{ a: 0, b: 1 }],
   },
   { ammo: 9, depth: 1, rows: [], star: true },
   STAGES[0],
-  { ammo: 10, depth: 2, rows: [], width: 5, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
+  { ammo: 10, depth: 2, rows: [], width: 7, structures: [{ type: 'office', x: -1.6, w: 3, d: 2, floors: 5 }, { type: 'tower', x: 1.9, w: 1.8, d: 1.8, floors: 6 }] },
   // Balanced on one post
-  { ammo: 12, depth: 1, rows: ['S...S', 'SS.SS', '#####', '..|..', '..|..', '..P..'] },
+  { ammo: 12, depth: 2, rows: ['SS...SS', 'SSC.CSS', '#######', '...|...', '...|...', '...P...'] },
   // Two stories: a small frame standing on a big one
-  { ammo: 16, depth: 1, rows: ['..L..', '.SCS.', '.###.', '.G.G.', 'CCSCC', '#####', '|...|', 'P...P'] },
+  { ammo: 16, depth: 2, rows: ['..L.L..', '.SCCCS.', '.#####.', '.G...G.', 'CCSCSCC', 'CCCCCCC', '#######', '|.....|', 'P.....P'] },
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
-  { ammo: 9, depth: 2, rows: [], width: 5, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 }] },
+  { ammo: 9, depth: 2, rows: [], width: 6, structures: [{ type: 'tower', x: -1.3, w: 1.8, d: 1.8, floors: 7 }, { type: 'tower', x: 1.3, w: 1.8, d: 1.8, floors: 5 }] },
   { ammo: 12, depth: 1, rows: [], star: 'polish' },
   STAGES[1],
-  // Across the canyon: a house and an office joined by a bridge
+  // Across the canyon: a tower and an office joined by a bridge
   {
     ammo: 14,
     depth: 2,
     rows: [],
     platforms: [
-      { x: -3.4, w: 3.8, structures: [{ type: 'house', x: 0, w: 3, d: 2 }] },
-      { x: 3.4, w: 3.8, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 3 }] },
+      { x: -3.4, w: 3.8, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 6 }] },
+      { x: 3.4, w: 3.8, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 4 }] },
     ],
     bridges: [{ a: 0, b: 1, rows: ['B', 'C', 'C'] }],
   },
-  // Three tiers climbing away from you
+  // Three rocks
   {
     ammo: 18,
     depth: 2,
     rows: [],
     platforms: [
-      { x: 0, rows: ['C...C', 'CC.CC'] },
-      { x: 0, z: 4.5, y: 2.2, depth: 1, rows: ['.C.', 'CGC'] },
-      { x: 0, z: 9, y: 4.4, depth: 1, rows: ['^.^', 'C.C', '|.|', 'P.P', 'CCC'] },
-    ],
-    bridges: [
-      { a: 0, b: 1 },
-      { a: 1, b: 2 },
+      { x: 0, rows: ['C...C', 'CC.CC', 'CCCCC'] },
+      { x: 0, z: 4.5, rows: ['.C.', 'CGC', 'CCC'] },
+      { x: 0, z: 9, rows: ['^.^', 'C.C', '|.|', 'P.P', 'CCC'] },
     ],
   },
-  { ammo: 16, depth: 1, rows: ['LL.LL', 'IIIII', '#####', '|.|.|', 'P.P.P', 'SCCCS'] },
-  { ammo: 16, depth: 1, rows: ['L.L.L', 'CCSCC', 'CTCTC', '#####', '|.|.|', 'P.P.P'] },
+  { ammo: 16, depth: 2, rows: ['LL.LL', 'IIIII', '#####', '|.|.|', 'P.P.P', 'SCCCS'] },
+  { ammo: 16, depth: 2, rows: ['L.L.L', 'CCSCC', 'CTCTC', '#####', '|.|.|', 'P.P.P'] },
   {
     ammo: 11,
     depth: 2,
     rows: [],
     width: 8,
     structures: [
-      { type: 'house', x: -2.1, w: 3, d: 2 },
-      { type: 'house', x: 2.1, w: 3, d: 2 },
+      { type: 'office', x: -2.1, w: 3, d: 2, floors: 5 },
+      { type: 'office', x: 2.1, w: 3, d: 2, floors: 4 },
     ],
   },
-  { ammo: 18, depth: 1, rows: ['..T..', '.CSC.', '.###.', '.G.G.', 'CCSCC', 'IIIII', '#####', '|...|', 'P...P'] },
+  { ammo: 18, depth: 2, rows: ['..T..', '.CSC.', '.###.', '.G.G.', 'CCSCC', 'IIIII', '#####', '|...|', 'P...P'] },
   { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
   { ammo: 10, depth: 1, rows: [], star: 'propeller' },
   STAGES[2],
@@ -430,20 +400,17 @@ export const LEVELS: LevelDef[] = [
     ],
   },
   { ammo: 18, depth: 2, rows: ['.W.W.', '.C.C.', '.|T|.', '.PCP.', 'C|C|C', 'CPCPC'] },
-  // The big one: a wide, deep fort with a keep up high behind it
+  // The big one: a wide, deep fort with two keeps behind it
   {
     ammo: 24,
     depth: 2,
     rows: [],
     platforms: [
       { x: 0, depth: 3, rows: ['B.C.C.B', 'CCCGCCC'] },
-      { x: -3.4, z: 6, y: 2.6, rows: ['.C.', 'CGC', 'CCC'] },
-      { x: 0.6, z: 6.5, y: 3.8, w: 3.3, rows: ['.^.', '.C.', 'CTC', 'C|C', 'CPC', 'CCC'] },
+      { x: -3.4, z: 6, rows: ['.C.', 'CGC', 'CCC'] },
+      { x: 0.6, z: 6.5, w: 3.3, rows: ['.^.', '.C.', 'CTC', 'C|C', 'CPC', 'CCC'] },
     ],
-    bridges: [
-      { a: 0, b: 2 },
-      { a: 1, b: 2 },
-    ],
+    bridges: [{ a: 1, b: 2 }],
   },
   STAGES[4],
   // Downtown
@@ -487,90 +454,167 @@ function mulberry32(seed: number) {
   };
 }
 
+/** How many targets a level has: every block that counts toward clearing it.
+ *  Weights don't count. Steel stages and spinners have none. */
+export function countTargets(def: LevelDef): number {
+  const plats: Platform[] = def.platforms ?? [{ x: 0, depth: def.depth, rows: def.rows, structures: def.structures }];
+  let n = 0;
+  for (const p of plats) {
+    n += countRows(p.rows ?? [], p.depth ?? 2);
+    for (const st of p.structures ?? []) n += countStructure(st);
+  }
+  for (const br of def.bridges ?? []) n += (br.rows ?? []).join('').replace(/[.W]/g, '').length;
+  return n;
+}
+
+function countRows(rows: string[], depth: number): number {
+  let n = 0;
+  for (const row of rows) {
+    // Runs of # or = are one piece each; roofs and logs one per cell across the depth.
+    n += (row.match(/#+|=+/g) ?? []).length;
+    n += (row.match(/[\^L]/g) ?? []).length;
+    n += (row.match(/[CSGBTOIP]/g) ?? []).length * depth;
+  }
+  return n;
+}
+
+function countStructure(st: Structure): number {
+  if (st.type === 'house') return 2;
+  if (st.type === 'wall') return Math.max(1, Math.round(st.w));
+  return st.floors * 2 + (st.type === 'office' ? 2 : 0);
+}
+
+/** The fewest targets an endless level may have: 40 to start, growing to 90. */
+function minTargets(index: number) {
+  return Math.min(90, 40 + Math.floor(Math.max(0, index - LEVELS.length) / 6));
+}
+
+/** Two front views side by side, bottoms lined up, a gap between. */
+function beside(a: string[], b: string[], gap = 1): string[] {
+  const h = Math.max(a.length, b.length);
+  const wa = width(a);
+  const wb = width(b);
+  const lift = (rows: string[], w: number) => [...Array(h - rows.length).fill('.'.repeat(w)), ...rows.map((r) => r.padEnd(w, '.'))];
+  const A = lift(a, wa);
+  const B = lift(b, wb);
+  return A.map((r, i) => r + '.'.repeat(gap) + B[i]);
+}
+
+function width(rows: string[]) {
+  return Math.max(...rows.map((r) => r.length));
+}
+
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
-  // Every fourth endless level is a Texas star, with a little less ammo each lap.
   // Every eighth endless level is a steel stage, and every eighth (offset) a puzzle.
   if (index % 8 === 6) return STAGES[(Math.floor(index / 8) + 1) % STAGES.length];
-  // And every eighth, offset from those, is one of the puzzles again.
   if (index % 8 === 4) return PUZZLES[Math.floor(index / 8) % PUZZLES.length];
+  // Every fourth endless level is a Texas star, with a little less ammo each lap.
   if (index % 4 === 2) {
     const kind = (['texas', 'polish', 'propeller'] as const)[Math.floor(index / 4) % 3];
     const plates = kind === 'texas' ? 5 : kind === 'polish' ? 8 : 6;
     return { ammo: plates + Math.max(2, 5 - Math.floor((index - 14) / 8)), depth: 1, rows: [], star: kind };
   }
   const rnd = mulberry32(index * 9973 + 17);
-  if (index % 4 === 3) return multiRock(rnd);
-  // Every fourth endless level is a bit of town.
-  if (index % 4 === 0) {
-    const pick = Math.floor(rnd() * 4);
-    const floors = 4 + Math.floor(rnd() * 4);
-    const towns: LevelDef[] = [
-      { ammo: 12, depth: 2, rows: [], width: 8, structures: [{ type: 'house', x: -2.1, w: 3, d: 2 }, { type: 'office', x: 2.1, w: 3, d: 2, floors: 3 }] },
-      { ammo: 12, depth: 2, rows: [], width: 7, structures: [{ type: 'tower', x: -1.6, w: 1.8, d: 1.8, floors }, { type: 'tower', x: 1.6, w: 1.8, d: 1.8, floors: Math.max(3, floors - 2) }] },
-      { ammo: 12, depth: 2, rows: [], width: 9, structures: [{ type: 'house', x: -3.2, w: 2.4, d: 2 }, { type: 'house', x: 0, w: 2.4, d: 2 }, { type: 'house', x: 3.2, w: 2.4, d: 2 }] },
-      { ammo: 16, depth: 2, rows: [], width: 9, structures: [{ type: 'office', x: -3, w: 2.6, d: 2, floors: 4 }, { type: 'tower', x: 0.4, w: 1.8, d: 1.8, floors }, { type: 'wall', x: 3.3, w: 2, h: 1.8 }] },
-    ];
-    return towns[pick];
+  const need = minTargets(index);
+  if (index % 4 === 3) return multiRock(rnd, need);
+  if (index % 4 === 0) return town(rnd, need);
+  // A compound: frames and towers side by side, wider and deeper until there's
+  // enough to knock down.
+  const piece = () => (rnd() < 0.7 ? frame(rnd, rnd() < 0.5 ? 5 : 7) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4)));
+  const MAX_W = 15;
+  let rows = piece();
+  let depth = 2;
+  for (let tries = 0; countRows(rows, depth) < need && tries < 12; tries++) {
+    const next = piece();
+    if (width(rows) + 1 + width(next) <= MAX_W) rows = beside(rows, next);
+    else if (depth < 3) depth++;
   }
-  const cols = rnd() < 0.4 ? 3 : 5;
-  const depth = rnd() < 0.5 ? 1 : 2;
-  const rows = rnd() < 0.8 ? frame(rnd, cols) : tower(rnd, cols, 5 + Math.floor(rnd() * 5));
-  const front = rows.join('').replace(/[.=|]/g, '').length;
-  return { ammo: Math.ceil(front * 0.6) + 6 + depth * 2, depth, rows };
+  // Not too much either: an iPhone has to run it.
+  if (depth === 3 && countRows(rows, 2) >= need) depth = 2;
+  return { ammo: 10, depth, rows };
 }
 
-/** Endless levels on several rocks: twins with a bridge, tiers climbing away, or three in a row. */
-function multiRock(rnd: () => number): LevelDef {
-  const kind = Math.floor(rnd() * 4);
-  const base = { ammo: 14, depth: 2, rows: [] as string[] };
+/** A bit of town: three or four buildings in a row, taller as you go. */
+function town(rnd: () => number, need: number): LevelDef {
+  const want = Math.min(need, 50);
+  let def: LevelDef = { ammo: 12, depth: 2, rows: [] };
+  for (let tries = 0; tries < 14; tries++) {
+    const extra = Math.floor(tries / 2);
+    const floors = () => 4 + Math.floor(rnd() * 4) + extra;
+    const pickOne = (x: number): Structure => {
+      const r = rnd();
+      if (r < 0.45) return { type: 'tower', x, w: 1.8, d: 1.8, floors: floors() };
+      if (r < 0.8) return { type: 'office', x, w: 2.4, d: 2, floors: floors() };
+      if (r < 0.92) return { type: 'house', x, w: 2.4, d: 2 };
+      return { type: 'wall', x, w: 2, h: 2.2 };
+    };
+    const count = rnd() < 0.5 ? 3 : 4;
+    const step = 2.9;
+    const structures = Array.from({ length: count }, (_, i) => pickOne((i - (count - 1) / 2) * step));
+    def = { ammo: 12, depth: 2, rows: [], width: step * count + 0.2, structures };
+    if (countTargets(def) >= want) break;
+  }
+  return def;
+}
+
+/** Endless levels on several rocks: twins with a bridge, two rows, or three in a row. */
+function multiRock(rnd: () => number, need: number): LevelDef {
+  const kind = Math.floor(rnd() * 3);
   const bridgeRows = () => (rnd() < 0.5 ? ['C', 'C'] : rnd() < 0.5 ? ['O', 'C'] : ['B', 'C']);
-  if (kind === 0) {
-    return {
-      ...base,
-      platforms: [
-        { x: -3.1, rows: frame(rnd, 3) },
-        { x: 3.1, rows: frame(rnd, 3) },
-      ],
-      bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
-    };
+  // Try a few layouts and keep the first that's big enough without being huge.
+  let best: LevelDef | null = null;
+  let bestOff = Infinity;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const depth = attempt < 4 ? 2 : 3;
+    let def: LevelDef;
+    if (kind === 0) {
+      def = {
+        ammo: 14,
+        depth,
+        rows: [],
+        platforms: [
+          { x: -3.6, depth, rows: frame(rnd, 5) },
+          { x: 3.6, depth, rows: frame(rnd, 5) },
+        ],
+        bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
+      };
+    } else if (kind === 1) {
+      def = {
+        ammo: 14,
+        depth,
+        rows: [],
+        platforms: [
+          { x: 0, w: 7.3, depth, rows: tower(rnd, 7, 3) },
+          { x: -3.2, z: 5, depth, rows: frame(rnd, 5) },
+          { x: 3.2, z: 5, depth, rows: frame(rnd, 5) },
+        ],
+      };
+    } else {
+      def = {
+        ammo: 14,
+        depth,
+        rows: [],
+        platforms: [
+          { x: -5.2, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: 0, w: 5.3, depth, rows: frame(rnd, 5) },
+          { x: 5.2, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+        ],
+        bridges: [
+          { a: 0, b: 1, rows: bridgeRows() },
+          { a: 1, b: 2, rows: bridgeRows() },
+        ],
+      };
+    }
+    const n = countTargets(def);
+    const off = n < need ? need - n : n > need * 2 ? n - need * 2 : 0;
+    if (off < bestOff) {
+      best = def;
+      bestOff = off;
+    }
+    if (off === 0) break;
   }
-  if (kind === 1) {
-    return {
-      ...base,
-      platforms: [
-        { x: 0, w: 5.3, rows: tower(rnd, 5, 2) },
-        { x: 0, z: 5, y: 2.6, rows: frame(rnd, 3) },
-      ],
-      bridges: [{ a: 0, b: 1 }],
-    };
-  }
-  if (kind === 2) {
-    return {
-      ...base,
-      platforms: [
-        { x: 0, w: 5.3, rows: tower(rnd, 5, 2) },
-        { x: 0, z: 4.5, y: 2.2, depth: 1, rows: tower(rnd, 3, 2) },
-        { x: 0, z: 9, y: 4.4, depth: 1, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 2)) },
-      ],
-      bridges: [
-        { a: 0, b: 1 },
-        { a: 1, b: 2 },
-      ],
-    };
-  }
-  return {
-    ...base,
-    platforms: [
-      { x: -4.7, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 2)) },
-      { x: 0, w: 5.3, rows: frame(rnd, 5) },
-      { x: 4.7, rows: tower(rnd, 3, 3 + Math.floor(rnd() * 2)) },
-    ],
-    bridges: [
-      { a: 0, b: 1, rows: bridgeRows() },
-      { a: 1, b: 2, rows: bridgeRows() },
-    ],
-  };
+  return best!;
 }
 
 /** A built structure with weak points: a load up top, a concrete lintel under it, and legs
@@ -614,10 +658,15 @@ function frame(rnd: () => number, cols: number, tiers = rnd() < 0.35 ? 2 : 1): s
         row += q < 0.38 ? 'S' : q < 0.62 ? 'C' : q < 0.72 ? 'T' : q < 0.8 ? 'G' : top && q < 0.9 ? 'L' : top ? 'W' : 'S';
       }
       // A balanced beam needs a little weight out at both ends, nothing in the middle.
-      if (balance && y === 0) row = row[0] + '.'.repeat(lw - 2) + row[lw - 1];
+      // The same heavy piece on each end, so it balances until you tip it.
+      if (balance && y === 0) {
+        const end = rnd() < 0.5 ? 'S' : 'C';
+        row = end + '.'.repeat(lw - 2) + end;
+      }
       tier.push(row);
       if (balance) break;
-      if (rnd() < 0.5) lw -= 2;
+      // Only the top tier's load may taper: another frame has to stand on this one.
+      if (t === tiers - 1 && rnd() < 0.5) lw -= 2;
     }
     out.push(...tier.map(pad));
     if (balance) break;
