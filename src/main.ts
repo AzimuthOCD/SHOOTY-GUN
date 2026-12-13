@@ -1010,6 +1010,7 @@ function buildLevel(index: number) {
   }
   const nearTops = tops.filter((t) => !t.yards);
   fallY = nearTops.length ? Math.min(...nearTops.map((t) => t.y)) - 1.2 : -1;
+  rubbleTops = nearTops;
   plats.forEach((p, i) => {
     buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
     for (const st of p.structures ?? []) buildStructure(tops[i], st);
@@ -1624,6 +1625,35 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
 interface Rubble {
   body: RAPIER.RigidBody;
   mesh: THREE.Mesh;
+  /** Counting up once it's landed on a rock: it shrinks away so it can't hide anything. */
+  fade?: number;
+}
+/** The rock tops of the level being played (not the long-range ones). */
+let rubbleTops: Top[] = [];
+const RUBBLE_FADE = 0.35;
+/** Rubble on the ground stays as scenery; rubble that comes to rest on a rock goes. */
+function tidyRubble(dt: number) {
+  rubble = rubble.filter((rb) => {
+    if (rb.fade === undefined) {
+      const p = rb.body.translation();
+      const v = rb.body.linvel();
+      const onRock = rubbleTops.some((t) => Math.abs(p.x - t.x) < t.w / 2 + 0.15 && Math.abs(p.z - t.z) < t.d / 2 + 0.15 && p.y > t.y - 0.2 && p.y < t.y + 0.8);
+      if (onRock && (rb.body.isSleeping() || Math.hypot(v.x, v.y, v.z) < 2)) {
+        rb.fade = 0;
+        rb.mesh.userData.full = rb.mesh.scale.clone();
+      }
+      return true;
+    }
+    rb.fade += dt;
+    const k = 1 - rb.fade / RUBBLE_FADE;
+    if (k <= 0) {
+      world.removeRigidBody(rb.body);
+      disposeMesh(rb.mesh);
+      return false;
+    }
+    rb.mesh.scale.copy(rb.mesh.userData.full as THREE.Vector3).multiplyScalar(k);
+    return true;
+  });
 }
 let rubble: Rubble[] = [];
 const RUBBLE_MAX = 280;
@@ -3182,6 +3212,7 @@ function step(dt: number, realDt = dt) {
       }
     }
     blocks = blocks.filter((b) => !b.dead);
+    tidyRubble(dt);
     // Rubble that falls out of the world (off the far edge of the desert) goes.
     if (rubble.some((rb) => rb.body.translation().y < -20)) {
       rubble = rubble.filter((rb) => {
