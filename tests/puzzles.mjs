@@ -15,7 +15,7 @@ const PUZZLES = [
   { name: 'BALANCE', level: 30, shots: [k('beam', 0, { dx: 3.2, wait: 3 })] },
   { name: 'LOG ROLL', level: 34, shots: [k('glass', 0, { sort: 'y' }), k('glass', 1, { sort: 'y', wait: 3 })] },
   { name: 'LOAD BEARING', level: 40, shots: [k('glass', 0, { sort: 'y', wait: 3 })] },
-  { name: 'COUNTING HOUSE', level: 45, shots: [k('glass', 0, { sort: 'y', wait: 3 })] },
+  { name: 'COUNTING HOUSE', level: 45, shots: [k('glass', 0, { sort: 'y', wait: 3 }), k('glass', 0, { sort: 'y', wait: 3 })] },
 ];
 
 export default async function run() {

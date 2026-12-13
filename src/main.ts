@@ -858,10 +858,13 @@ function contentHeight(p: Platform) {
  *  side in this width go in rows, one behind the other like stadium seats: each row stands
  *  far enough back and high enough up to show over the one in front. */
 const MAX_ROW_W = 8;
-// Where the camera roughly ends up on a level with several rows (above the rock tops, and
-// in front of the front rock's middle).
-const SIGHT_Y = 3.6;
-const SIGHT_Z = 18;
+// Roughly where the camera stands, side on (world z).
+const SIGHT_Z = 11;
+/** The rifle always stands at least this far above the highest rock top, so no shot at a
+ *  rock ever has to climb: every target sits a little below the gun. */
+const EYE_OVER = 2.4;
+/** How far under the camera the muzzle sits (about; it depends on the screen). */
+const MUZZLE_DROP = 1.3;
 const ROW_GAP = 0.6;
 function arrange(given: Platform[], givenBridges: Bridge[]) {
   const ev = evenOut(given, givenBridges);
@@ -898,37 +901,48 @@ function arrange(given: Platform[], givenBridges: Bridge[]) {
   }
   if (cur.length) rows.push(cur);
   const out = ev.plats.slice();
-  let z = 0;
-  let y = 0;
-  for (const row of rows) {
-    // Keep the spacing as drawn when it already fits and nothing overlaps; else pack them.
-    const drawn = row.map((i) => ({ i, x: given[i].x, w: platformTop(given[i]).w })).sort((a, b) => a.x - b.x);
-    const clear = drawn.every((d, k) => k === 0 || d.x - d.w / 2 >= drawn[k - 1].x + drawn[k - 1].w / 2 + 0.3);
-    const width = drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2 - (drawn[0].x - drawn[0].w / 2);
-    let xs: number[];
-    if (clear && width <= MAX_ROW_W) {
-      const mid = (drawn[0].x - drawn[0].w / 2 + drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2) / 2;
-      xs = drawn.map((d) => d.x - mid);
-    } else {
-      const order2 = row.map((i) => ({ i, w: platformTop(given[i]).w }));
-      const total = order2.reduce((n, d, k) => n + d.w + (k ? (bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP) : 0), 0);
-      let x = -total / 2;
-      const placed = new Map<number, number>();
-      order2.forEach((d, k) => {
-        if (k) x += bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP;
-        placed.set(d.i, x + d.w / 2);
-        x += d.w;
-      });
-      xs = drawn.map((d) => placed.get(d.i)!);
+  // The camera stands above the highest rock, which lets the rows behind sit lower, which
+  // lets the camera come down: settle on where they agree.
+  let eye = EYE_OVER;
+  for (let pass = 0; pass < 8; pass++) {
+    let z = 0;
+    let y = 0;
+    let highest = 0;
+    for (const row of rows) {
+      // Keep the spacing as drawn when it already fits and nothing overlaps; else pack them.
+      const drawn = row.map((i) => ({ i, x: given[i].x, w: platformTop(given[i]).w })).sort((a, b) => a.x - b.x);
+      const clear = drawn.every((d, k) => k === 0 || d.x - d.w / 2 >= drawn[k - 1].x + drawn[k - 1].w / 2 + 0.3);
+      const width = drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2 - (drawn[0].x - drawn[0].w / 2);
+      let xs: number[];
+      if (clear && width <= MAX_ROW_W) {
+        const mid = (drawn[0].x - drawn[0].w / 2 + drawn[drawn.length - 1].x + drawn[drawn.length - 1].w / 2) / 2;
+        xs = drawn.map((d) => d.x - mid);
+      } else {
+        const order2 = row.map((i) => ({ i, w: platformTop(given[i]).w }));
+        const total = order2.reduce((n, d, k) => n + d.w + (k ? (bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP) : 0), 0);
+        let x = -total / 2;
+        const placed = new Map<number, number>();
+        order2.forEach((d, k) => {
+          if (k) x += bridged(order2[k - 1].i, d.i) ? 1.4 : ROW_GAP;
+          placed.set(d.i, x + d.w / 2);
+          x += d.w;
+        });
+        xs = drawn.map((d) => placed.get(d.i)!);
+      }
+      drawn.forEach((d, k) => (out[d.i] = { ...given[d.i], x: xs[k], z, y }));
+      // The next row stands just high enough for the camera to see it over this one's top.
+      const deep = Math.max(...row.map((i) => platformTop(given[i]).d));
+      const top = y + Math.max(...row.map((i) => contentHeight(given[i])));
+      const back = z + deep / 2;
+      z = back + 1.4 + deep / 2;
+      const toCam = SIGHT_Z - (ROCK_Z - back);
+      // Clear for the rounds too: they leave the muzzle, a little under the camera.
+      const fire = eye - MUZZLE_DROP;
+      y = Math.max(y, top + ((top - fire) * 1.4) / toCam + 0.35);
     }
-    drawn.forEach((d, k) => (out[d.i] = { ...given[d.i], x: xs[k], z, y }));
-    // The next row stands just high enough for the camera to see it over this one's top.
-    const deep = Math.max(...row.map((i) => platformTop(given[i]).d));
-    const top = y + Math.max(...row.map((i) => contentHeight(given[i])));
-    const back = z + deep / 2;
-    z = back + 1.4 + deep / 2;
-    const toCam = SIGHT_Z + ROCK_Z - back;
-    y = Math.max(y + 0.3, top + ((top - SIGHT_Y) * 1.4) / toCam + 0.25);
+    for (const row of rows) for (const i of row) highest = Math.max(highest, out[i].y ?? 0);
+    if (highest + EYE_OVER <= eye + 0.05) break;
+    eye = highest + EYE_OVER;
   }
   // Long-range steel would hide behind the raised rows: stand it off to one side.
   out.forEach((p, i) => {
@@ -1009,7 +1023,9 @@ function buildLevel(index: number) {
     rockBodies.push(rb);
   }
   const nearTops = tops.filter((t) => !t.yards);
-  fallY = nearTops.length ? Math.min(...nearTops.map((t) => t.y)) - 1.2 : -1;
+  // Anything this far under the lowest rock top is off it, even if it's wedged against the
+  // rock's side where no shot can reach it.
+  fallY = nearTops.length ? Math.min(...nearTops.map((t) => t.y)) - 0.5 : -1;
   rubbleTops = nearTops;
   plats.forEach((p, i) => {
     buildRows(tops[i], p.rows ?? [], p.depth ?? 2);
@@ -1034,7 +1050,9 @@ function buildLevel(index: number) {
   for (const st of steels) if (!st.far) frame.union(new THREE.Box3().setFromObject(st.mesh));
   if (frame.isEmpty()) frame.set(new THREE.Vector3(-2.5, ROCK_TOP, ROCK_Z - 1), new THREE.Vector3(2.5, ROCK_TOP + 3, ROCK_Z + 1));
   // With several rocks, look down on them a little from higher up.
-  setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1, plats.some((p) => p.yards || p.far));
+  // The rifle stands above every rock top, so no shot at a rock has to climb.
+  const eyeY = (nearTops.length ? Math.max(...nearTops.map((t) => t.y)) : ROCK_TOP) + EYE_OVER;
+  setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1, plats.some((p) => p.yards || p.far), eyeY);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
@@ -2104,7 +2122,7 @@ function solveAim(t: THREE.Vector3) {
   }
   return {
     yaw: THREE.MathUtils.clamp(yaw, -0.9, 0.9),
-    pitch: THREE.MathUtils.clamp(pitch, -0.3, 1.2),
+    pitch: THREE.MathUtils.clamp(pitch, -1, 1.2),
   };
 }
 
@@ -3496,6 +3514,10 @@ void boot();
   wake: wakeAll,
   camera,
   framingInfo,
+  /** Highest rock top and where rounds leave the muzzle, once the camera has settled. */
+  heights() {
+    return { top: Math.max(...rubbleTops.map((t) => t.y)), muzzle: gunMuzzle().y };
+  },
   /** Blocks with nothing under them (floating), as [kind, x, y, z, gap]. */
   hovering() {
     const out: [string, number, number, number, number][] = [];

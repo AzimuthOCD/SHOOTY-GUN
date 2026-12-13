@@ -145,6 +145,7 @@ let aimTarget = 0;
 function camAt(lift: number, dolly: number, extra: number, pos: THREE.Vector3, look: THREE.Vector3, over = overNow, pan = panNow, aim = aimNow) {
   const tilt = aim;
   pos.set(CAM_POS.x + pan, CAM_POS.y + lift * 0.8 * (1 - over) + dolly * 0.3 + over * OVER_UP, CAM_POS.z + lift * 0.9 + dolly);
+  pos.y = Math.max(pos.y, minEye);
   const plainY = CAM_LOOK.y + extra * 0.05 - lift * 0.3 - tilt;
   look.set(CAM_LOOK.x + pan, plainY + (OVER_LOOK_Y - tilt - plainY) * over, CAM_LOOK.z);
 }
@@ -215,10 +216,13 @@ function updateFraming() {
   aimTarget = fitAim;
 }
 let keepCenter = false;
+/** The camera (and so the rifle) never stands lower than this. */
+let minEye = 0;
 /** Frame the camera on a layout. `straight`: stay looking straight downrange (levels with
  *  long-range steel, laid out around the middle). */
-export function setFraming(box: THREE.Box3, overhead = false, straight = false) {
+export function setFraming(box: THREE.Box3, overhead = false, straight = false, eyeY = 0) {
   keepCenter = straight;
+  minEye = eyeY;
   frameBox = box.clone();
   overTarget = overhead ? 1 : 0;
   liftTarget = THREE.MathUtils.clamp((ROCK_Z - 1.5 - box.min.z) * 0.4, 0, 2.8);
@@ -298,7 +302,7 @@ export function scopeZoom(z?: number) {
 export function scopePan(dx: number, dy: number) {
   const k = THREE.MathUtils.degToRad(camera.fov) / viewSize().h;
   scope.yawT = scope.yaw = THREE.MathUtils.clamp(scope.yawT - dx * k, -1, 1);
-  scope.pitchT = scope.pitch = THREE.MathUtils.clamp(scope.pitchT - dy * k, -0.5, 0.7);
+  scope.pitchT = scope.pitch = THREE.MathUtils.clamp(scope.pitchT - dy * k, -0.9, 0.7);
 }
 /** Tap through the glass: the crosshair glides onto that spot. */
 export function scopeLookAt(clientX: number, clientY: number) {
@@ -307,7 +311,7 @@ export function scopeLookAt(clientX: number, clientY: number) {
   raycaster.setFromCamera(ndc, camera);
   const d = raycaster.ray.direction;
   scope.yawT = THREE.MathUtils.clamp(Math.atan2(-d.x, -d.z), -1, 1);
-  scope.pitchT = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.5, 0.7);
+  scope.pitchT = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.9, 0.7);
 }
 /** True while the crosshair is still gliding to a tapped spot. */
 export function scopeMoving() {

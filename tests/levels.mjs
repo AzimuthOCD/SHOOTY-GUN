@@ -29,6 +29,9 @@ export default async function run() {
     const after = (await g.state()).blocks.filter((b) => b.kind !== 'weight' && b.kind !== 'steel').length;
     // The hidden settle may drop the odd piece that wouldn't stay put; never many.
     t.check(built >= Math.max(MIN, want * 0.93) && after === built, `level ${n}: ${built} built of ${want}, ${after} still standing after 5 s`);
+    // Never shooting up at a rock: the muzzle stands above every rock top.
+    const h = await g.call('heights');
+    t.check(h.muzzle > h.top + 0.5, `level ${n}: muzzle ${h.muzzle.toFixed(2)} m over the highest rock top ${h.top.toFixed(2)} m`);
   }
   // Everything fits an upright phone without scrolling: no layout wider than this.
   const wide = await g.page.evaluate(() => {
