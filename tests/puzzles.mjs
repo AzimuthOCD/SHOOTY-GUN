@@ -11,7 +11,7 @@ const PUZZLES = [
   { name: 'HEAVY TOP', level: 13, shots: [k('glass'), k('glass'), k('glass')] },
   { name: 'TNT CORE', level: 17, shots: [k('tnt', 0, { wait: 3 })] },
   { name: 'DEAD WEIGHT', level: 21, shots: [k('glass'), k('glass')] },
-  { name: 'ICE SHELF', level: 25, shots: [k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y', wait: 3 })] },
+  { name: 'SLICK SHELF', level: 25, shots: [k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y', wait: 3 })] },
   { name: 'TIMBER', level: 30, shots: [k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y', wait: 3 })] },
   { name: 'LOG ROLL', level: 34, shots: [k('glass', 0, { sort: 'y' }), k('glass', 1, { sort: 'y', wait: 3 })] },
   { name: 'LOAD BEARING', level: 40, shots: [k('glass', 0, { sort: 'y', wait: 3 })] },

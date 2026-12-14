@@ -50,336 +50,20 @@ function grain(g: CanvasRenderingContext2D, s: number, n = 220, a = 0.08) {
   }
 }
 
-function snowflake(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  g.save();
-  g.translate(x, y);
-  g.lineWidth = r * 0.22;
-  g.lineCap = 'round';
-  for (let i = 0; i < 6; i++) {
-    g.rotate(Math.PI / 3);
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(0, r);
-    g.moveTo(0, r * 0.55);
-    g.lineTo(r * 0.25, r * 0.8);
-    g.moveTo(0, r * 0.55);
-    g.lineTo(-r * 0.25, r * 0.8);
-    g.stroke();
-  }
-  g.restore();
-}
-
-function star5(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  g.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const rr = i % 2 ? r * 0.45 : r;
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  g.closePath();
-  g.fill();
-}
-
 function border(g: CanvasRenderingContext2D, s: number, color: string, w: number) {
   g.strokeStyle = color;
   g.lineWidth = w;
   g.strokeRect(w / 2, w / 2, s - w, s - w);
 }
 
-/** Wrapped presents. Each wrap is a paper colour, a pattern and a ribbon colour. */
-const WRAPS = [
-  { paper: '#d62839', dots: '#ffd6dc', ribbon: '#2fb36d' },
-  { paper: '#1f9d55', dots: '#e8fff0', ribbon: '#e5383b' },
-  { paper: '#2f6fd6', dots: '#ffd23f', ribbon: '#e5383b' },
-  { paper: '#f5f0e6', dots: '#e5383b', ribbon: '#d62839' },
-  { paper: '#d62839', dots: '#1f6b3a', ribbon: '#ffd23f' },
-];
 
-export function giftTextures() {
-  return WRAPS.map((w, i) =>
-    canvasTex(128, (g, s) => {
-      const base = g.createLinearGradient(0, 0, s, s);
-      base.addColorStop(0, w.paper);
-      base.addColorStop(1, shade(w.paper, -0.12));
-      g.fillStyle = base;
-      g.fillRect(0, 0, s, s);
-      g.fillStyle = w.dots;
-      g.strokeStyle = w.dots;
-      if (i === 0) {
-        // Polka dots
-        for (let y = 10; y < s; y += 20)
-          for (let x = (y / 20) % 2 ? 20 : 10; x < s; x += 20) {
-            g.beginPath();
-            g.arc(x, y, 3.5, 0, Math.PI * 2);
-            g.fill();
-          }
-      } else if (i === 1) {
-        // Snowflakes
-        for (const [x, y, r] of [[22, 24, 9], [96, 30, 7], [30, 100, 7], [102, 98, 9], [64, 64, 5]] as const) snowflake(g, x, y, r);
-      } else if (i === 2) {
-        // Gold stars
-        for (let y = 14; y < s; y += 28)
-          for (let x = (y / 28) % 2 ? 28 : 14; x < s; x += 28) star5(g, x, y, 6);
-      } else if (i === 3) {
-        // Candy stripes
-        g.lineWidth = 7;
-        for (let k = -s; k < s * 2; k += 22) {
-          g.beginPath();
-          g.moveTo(k, 0);
-          g.lineTo(k + s, s);
-          g.stroke();
-        }
-      } else {
-        // Plaid
-        g.globalAlpha = 0.35;
-        for (let k = 8; k < s; k += 24) {
-          g.fillRect(k, 0, 8, s);
-          g.fillRect(0, k, s, 8);
-        }
-        g.globalAlpha = 0.6;
-        g.fillStyle = '#8e3a74';
-        for (let k = 18; k < s; k += 24) {
-          g.fillRect(k, 0, 2, s);
-          g.fillRect(0, k, s, 2);
-        }
-        g.globalAlpha = 1;
-      }
-      // Ribbon cross with a shadow and a shine
-      g.fillStyle = 'rgba(40,10,40,0.25)';
-      g.fillRect(s / 2 - 13, 0, 26, s);
-      g.fillRect(0, s / 2 - 13, s, 26);
-      g.fillStyle = w.ribbon;
-      g.fillRect(s / 2 - 11, 0, 22, s);
-      g.fillRect(0, s / 2 - 11, s, 22);
-      g.fillStyle = 'rgba(255,255,255,0.35)';
-      g.fillRect(s / 2 - 9, 0, 4, s);
-      g.fillRect(0, s / 2 - 9, s, 4);
-      g.fillStyle = 'rgba(0,0,0,0.15)';
-      g.fillRect(s / 2 + 6, 0, 3, s);
-      g.fillRect(0, s / 2 + 6, s, 3);
-      grain(g, s);
-      bevel(g, s);
-      border(g, s, '#3b1f4f', 4);
-    }),
-  );
-}
 
-/** Lighten (+) or darken (-) a hex colour. */
-function shade(hex: string, k: number) {
-  const c = new THREE.Color(hex);
-  return '#' + (k < 0 ? c.lerp(new THREE.Color('#000000'), -k) : c.lerp(new THREE.Color('#ffffff'), k)).getHexString();
-}
 
-export const RIBBON_COLORS = WRAPS.map((w) => w.ribbon);
-export const PAPER_COLORS = WRAPS.map((w) => w.paper);
 
-export function plankTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#c97c3d';
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(110,55,20,0.45)';
-    g.lineWidth = 3;
-    for (let y = 16; y < s; y += 26) {
-      g.beginPath();
-      g.moveTo(0, y);
-      g.bezierCurveTo(s * 0.3, y + 6, s * 0.6, y - 6, s, y);
-      g.stroke();
-    }
-    // A string of little lights along the shelf
-    g.strokeStyle = '#1f6b3a';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(0, s * 0.5);
-    g.quadraticCurveTo(s * 0.25, s * 0.7, s * 0.5, s * 0.5);
-    g.quadraticCurveTo(s * 0.75, s * 0.7, s, s * 0.5);
-    g.stroke();
-    const bulbs = ['#ff4f5e', '#ffd23f', '#3ee07c', '#4fb3ff'];
-    for (let i = 0; i < 4; i++) {
-      g.fillStyle = bulbs[i];
-      g.beginPath();
-      g.ellipse(s * (0.125 + i * 0.25), s * 0.62, 7, 10, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-    grain(g, s);
-    bevel(g, s);
-    border(g, s, '#3b1f4f', 6);
-  });
-}
 
-/** Adobe brick: heavy, sun-baked, with a bit of straw in it. */
-export function stoneTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#c4703f';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(255,210,160,0.25)';
-    for (let i = 0; i < 50; i++) g.fillRect(Math.random() * s, Math.random() * s, 5, 4);
-    g.strokeStyle = 'rgba(240,200,120,0.6)';
-    g.lineWidth = 2;
-    for (let i = 0; i < 14; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + 8 + Math.random() * 8, y + (Math.random() - 0.5) * 6);
-      g.stroke();
-    }
-    // Mortar lines: two courses of brick
-    g.fillStyle = '#e8b98a';
-    g.fillRect(0, s / 2 - 4, s, 8);
-    g.fillRect(s / 2 - 4, 0, 8, s / 2);
-    g.fillRect(s / 4 - 4, s / 2, 8, s / 2);
-    g.fillRect((s * 3) / 4 - 4, s / 2, 8, s / 2);
-    grain(g, s);
-    bevel(g, s);
-    border(g, s, '#3b1f4f', 6);
-  });
-}
 
-/** Ice block: rare in Arizona, so it shatters easily. */
-export function glassTexture() {
-  return canvasTex(128, (g, s) => {
-    const grad = g.createLinearGradient(0, 0, s, s);
-    grad.addColorStop(0, 'rgba(235,250,255,0.95)');
-    grad.addColorStop(1, 'rgba(160,220,255,0.9)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(255,255,255,0.95)';
-    g.lineCap = 'round';
-    g.lineWidth = 8;
-    g.beginPath();
-    g.moveTo(26, 74);
-    g.lineTo(58, 30);
-    g.moveTo(56, 98);
-    g.lineTo(88, 54);
-    g.stroke();
-    // Frost speckles
-    g.fillStyle = 'rgba(255,255,255,0.8)';
-    for (let i = 0; i < 30; i++) g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
-    bevel(g, s, 14, 0.5, 0.15);
-    border(g, s, '#4a9fd1', 7);
-  });
-}
 
-export function tntTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#e5383b';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = '#fff3c4';
-    g.fillRect(0, s * 0.33, s, s * 0.34);
-    g.fillStyle = '#3b1f4f';
-    g.font = 'bold 40px "Lilita One", Arial Black, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('TNT', s / 2, s / 2 + 2);
-    // Holly sprig in the corner
-    g.fillStyle = '#1f9d55';
-    for (const [x, y, r] of [
-      [18, 16, 0.5],
-      [36, 14, -0.5],
-    ] as const) {
-      g.beginPath();
-      g.ellipse(x, y, 13, 6, r, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#ffd23f';
-    g.beginPath();
-    g.arc(27, 22, 5, 0, Math.PI * 2);
-    g.arc(32, 26, 5, 0, Math.PI * 2);
-    g.fill();
-    grain(g, s);
-    bevel(g, s);
-    border(g, s, '#3b1f4f', 6);
-  });
-}
 
-/** Candy-cane striped drum. */
-export function barrelSideTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#fff7f2';
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#e5383b';
-    g.lineWidth = 14;
-    for (let k = -s; k < s * 2; k += 34) {
-      g.beginPath();
-      g.moveTo(k, 0);
-      g.lineTo(k + s * 0.6, s);
-      g.stroke();
-    }
-    g.fillStyle = '#1f9d55';
-    g.fillRect(0, 0, s, 10);
-    g.fillRect(0, s - 10, s, 10);
-    grain(g, s);
-    // Round shading: bright down the middle, darker toward the edges
-    const r = g.createLinearGradient(0, 0, s, 0);
-    r.addColorStop(0, 'rgba(40,10,40,0.25)');
-    r.addColorStop(0.4, 'rgba(255,255,255,0.15)');
-    r.addColorStop(1, 'rgba(40,10,40,0.25)');
-    g.fillStyle = r;
-    g.fillRect(0, 0, s, s);
-  });
-}
-
-export function barrelTopTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#fff7f2';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = '#e5383b';
-    for (let i = 0; i < 8; i += 2) {
-      g.beginPath();
-      g.moveTo(s / 2, s / 2);
-      g.arc(s / 2, s / 2, s / 2, (i / 8) * Math.PI * 2, ((i + 1) / 8) * Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#1f9d55';
-    g.beginPath();
-    g.arc(s / 2, s / 2, 12, 0, Math.PI * 2);
-    g.fill();
-  });
-}
-
-/** Tall column: cream stone wrapped in a garland with red berries. */
-export function pillarTexture() {
-  return canvasTex(128, (g, s) => {
-    g.fillStyle = '#f5ecd7';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(200,170,130,0.35)';
-    for (let x = 8; x < s; x += 21) g.fillRect(x, 0, 5, s);
-    g.strokeStyle = '#1f9d55';
-    g.lineWidth = 12;
-    for (let k = -s; k < s * 2; k += 64) {
-      g.beginPath();
-      g.moveTo(k, s);
-      g.lineTo(k + s * 0.5, 0);
-      g.stroke();
-    }
-    g.fillStyle = '#e5383b';
-    for (let k = -s; k < s * 2; k += 64) {
-      for (const t of [0.2, 0.5, 0.8]) {
-        g.beginPath();
-        g.arc(k + s * 0.5 * t, s - s * t, 5, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-  });
-}
-
-/** Gingerbread with white icing dots, for the roof ends. */
-export function gingerTexture() {
-  const t = canvasTex(128, (g, s) => {
-    g.fillStyle = '#9c5a2e';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = '#fff7f2';
-    for (let y = 20; y < s; y += 30) {
-      for (let x = 14 + ((y / 30) % 2) * 14; x < s; x += 28) {
-        g.beginPath();
-        g.arc(x, y, 4, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-  });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
 
 /** Drywall sheet: paper face, taped seam and screw dimples. */
 export function drywallTexture() {
@@ -490,35 +174,6 @@ export function tileTexture() {
   return t;
 }
 
-export function sandTexture() {
-  return canvasTex(
-    256,
-    (g, s) => {
-      g.fillStyle = '#e9a062';
-      g.fillRect(0, 0, s, s);
-      // Wind ripples
-      for (let y = 4; y < s; y += 9) {
-        g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,220,170,0.4)' : 'rgba(190,100,50,0.25)';
-        g.lineWidth = 2;
-        g.beginPath();
-        for (let x = 0; x <= s; x += 8) g.lineTo(x, y + Math.sin(x * 0.06 + y) * 3);
-        g.stroke();
-      }
-      for (let i = 0; i < 900; i++) {
-        g.fillStyle = Math.random() < 0.5 ? 'rgba(255,220,170,0.35)' : 'rgba(190,100,50,0.25)';
-        g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
-      }
-      // A light dusting of snow
-      for (let i = 0; i < 260; i++) {
-        g.fillStyle = `rgba(255,255,255,${0.35 + Math.random() * 0.4})`;
-        g.beginPath();
-        g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 2.5, 0, Math.PI * 2);
-        g.fill();
-      }
-    },
-    40,
-  );
-}
 
 /** Canyon sandstone: wavy strata in reds and oranges with cracks and pebbles. */
 export function rockTexture() {
@@ -570,12 +225,6 @@ export function slabTexture() {
       g.fill();
     }
     grain(g, s, 1200, 0.1);
-    g.fillStyle = 'rgba(255,255,255,0.8)';
-    for (let i = 0; i < 60; i++) {
-      g.beginPath();
-      g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 2, 0, Math.PI * 2);
-      g.fill();
-    }
   });
 }
 
@@ -594,57 +243,18 @@ export function mesaTexture(base: string) {
     }
     // Vertical streaks where rain ran down the cliff
     for (let i = 0; i < 40; i++) {
-      g.fillStyle = 'rgba(40,10,40,0.12)';
+      g.fillStyle = 'rgba(50,30,20,0.12)';
       g.fillRect(Math.random() * s, Math.random() * s * 0.5, 2 + Math.random() * 3, 30 + Math.random() * 90);
     }
     const shadow = g.createLinearGradient(0, 0, 0, s);
     shadow.addColorStop(0, 'rgba(255,220,200,0.15)');
-    shadow.addColorStop(1, 'rgba(40,10,50,0.35)');
+    shadow.addColorStop(1, 'rgba(50,30,20,0.35)');
     g.fillStyle = shadow;
     g.fillRect(0, 0, s, s);
   });
 }
 
-/** Vertical sunset gradient for the sky. */
-/** Winter dusk over the desert: deep blue up top, pink and orange at the horizon. */
-export function skyTexture() {
-  const c = document.createElement('canvas');
-  c.width = 4;
-  c.height = 512;
-  const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#16163f');
-  grad.addColorStop(0.35, '#3a2a78');
-  grad.addColorStop(0.62, '#a8458f');
-  grad.addColorStop(0.82, '#ff7f5a');
-  grad.addColorStop(1, '#ffb86b');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 4, 512);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
-/** Big striped retro sun, drawn on a transparent canvas. */
-export function sunTexture() {
-  return canvasTex(256, (g, s) => {
-    g.save();
-    g.beginPath();
-    g.arc(s / 2, s / 2, s / 2 - 2, 0, Math.PI * 2);
-    g.clip();
-    const grad = g.createLinearGradient(0, 0, 0, s);
-    grad.addColorStop(0, '#fff2a8');
-    grad.addColorStop(1, '#ff9a3c');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
-    g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 6; i++) {
-      const y = s * 0.55 + i * 18;
-      g.fillRect(0, y, s, 3 + i * 1.8);
-    }
-    g.restore();
-  });
-}
 
 /** The cut end of a log: pale wood with growth rings and a dark bark rim. */
 export function logEndTexture() {
@@ -717,42 +327,6 @@ export function toonRamp() {
   return t;
 }
 
-/** Wooden ammo crate for the cannon stand. */
-export function crateTexture() {
-  return canvasTex(128, (g, s) => {
-    for (let i = 0; i < 4; i++) {
-      g.fillStyle = i % 2 ? '#d9924a' : '#e8a052';
-      g.fillRect(0, (i * s) / 4, s, s / 4);
-      g.strokeStyle = 'rgba(120,60,20,0.35)';
-      g.lineWidth = 1.5;
-      for (let k = 0; k < 3; k++) {
-        const y = (i * s) / 4 + 6 + k * 8;
-        g.beginPath();
-        g.moveTo(0, y);
-        g.bezierCurveTo(s * 0.3, y + 3, s * 0.7, y - 3, s, y);
-        g.stroke();
-      }
-      g.fillStyle = 'rgba(60,25,10,0.5)';
-      g.fillRect(0, ((i + 1) * s) / 4 - 2, s, 2);
-    }
-    g.strokeStyle = '#a85d24';
-    g.lineWidth = 14;
-    g.beginPath();
-    g.moveTo(12, 12);
-    g.lineTo(s - 12, s - 12);
-    g.stroke();
-    border(g, s, '#a85d24', 18);
-    g.fillStyle = '#6b6f86';
-    for (const [x, y] of [[9, 9], [s - 9, 9], [9, s - 9], [s - 9, s - 9]]) {
-      g.beginPath();
-      g.arc(x, y, 3, 0, Math.PI * 2);
-      g.fill();
-    }
-    grain(g, s);
-    bevel(g, s);
-    border(g, s, '#3b1f4f', 4);
-  });
-}
 
 /** Cannon iron: a dark sheen running along the barrel. */
 export function ironTexture() {
@@ -815,32 +389,403 @@ export function weightTexture() {
   });
 }
 
-/** Slippery blue ice: anything sitting on it slides when it's hit. */
-export function iceTexture() {
-  return canvasTex(128, (g, s) => {
-    const grad = g.createLinearGradient(0, 0, s, s);
-    grad.addColorStop(0, '#d8f6ff');
-    grad.addColorStop(1, '#7fd0f0');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, s, s);
-    // Cracks and bubbles
-    g.strokeStyle = 'rgba(255,255,255,0.85)';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(20, 100);
-    g.lineTo(44, 78);
-    g.lineTo(40, 60);
-    g.lineTo(66, 40);
-    g.moveTo(44, 78);
-    g.lineTo(70, 86);
-    g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.7)';
-    for (let i = 0; i < 14; i++) {
+
+// ---------------------------------------------------------------- high desert kit
+// Real stuff you'd find out on a high desert ranch: weathered wood, brick, adobe, steel.
+
+/** Sun-greyed boards with dark gaps, a little warmer where the paint wore through. */
+function boards(g: CanvasRenderingContext2D, s: number, n: number, base: string[], vertical = false) {
+  const step = s / n;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = base[i % base.length];
+    if (vertical) g.fillRect(i * step, 0, step, s);
+    else g.fillRect(0, i * step, s, step);
+    g.strokeStyle = 'rgba(60,40,25,0.28)';
+    g.lineWidth = 1.2;
+    for (let k = 0; k < 3; k++) {
+      const o = i * step + 4 + k * (step / 3.2) + Math.random() * 2;
       g.beginPath();
-      g.arc(Math.random() * s, Math.random() * s, 1.5 + Math.random() * 2.5, 0, Math.PI * 2);
+      if (vertical) {
+        g.moveTo(o, 0);
+        g.bezierCurveTo(o + 3, s * 0.3, o - 3, s * 0.7, o, s);
+      } else {
+        g.moveTo(0, o);
+        g.bezierCurveTo(s * 0.3, o + 3, s * 0.7, o - 3, s, o);
+      }
+      g.stroke();
+    }
+    // A knot or two
+    if (Math.random() < 0.6) {
+      g.fillStyle = 'rgba(70,45,25,0.45)';
+      g.beginPath();
+      const kx = vertical ? i * step + step / 2 : Math.random() * s;
+      const ky = vertical ? Math.random() * s : i * step + step / 2;
+      g.ellipse(kx, ky, vertical ? 2.5 : 5, vertical ? 5 : 2.5, 0, 0, Math.PI * 2);
       g.fill();
     }
-    bevel(g, s, 16, 0.6, 0.12);
-    border(g, s, '#3d93c2', 6);
+    g.fillStyle = 'rgba(35,22,12,0.6)';
+    if (vertical) g.fillRect((i + 1) * step - 1.5, 0, 1.5, s);
+    else g.fillRect(0, (i + 1) * step - 1.5, s, 1.5);
+  }
+}
+
+/** A wooden shipping crate: weathered boards, a frame and a cross brace, iron nails. */
+export function woodCrateTexture() {
+  return canvasTex(128, (g, s) => {
+    boards(g, s, 5, ['#a8875f', '#9b7b55', '#b2916a', '#96774f']);
+    g.strokeStyle = '#7d6142';
+    g.lineWidth = 12;
+    g.beginPath();
+    g.moveTo(14, s - 14);
+    g.lineTo(s - 14, 14);
+    g.stroke();
+    g.strokeStyle = 'rgba(40,25,12,0.35)';
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.strokeStyle = '#7d6142';
+    g.lineWidth = 16;
+    g.strokeRect(8, 8, s - 16, s - 16);
+    g.strokeStyle = 'rgba(40,25,12,0.4)';
+    g.lineWidth = 1.5;
+    g.strokeRect(16, 16, s - 32, s - 32);
+    g.fillStyle = '#4a4a4a';
+    for (const [x, y] of [[8, 8], [s - 8, 8], [8, s - 8], [s - 8, s - 8], [s / 2, 8], [s / 2, s - 8]]) {
+      g.beginPath();
+      g.arc(x, y, 2.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    grain(g, s, 500, 0.07);
+    bevel(g, s, 10, 0.18, 0.3);
+    border(g, s, '#3d2b1a', 3);
+  });
+}
+
+/** Red brick in running bond with grey mortar: a wall section standing on end. */
+export function brickTexture() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#b8ab98';
+    g.fillRect(0, 0, s, s);
+    const rows = 8;
+    const h = s / rows;
+    const w = s / 4;
+    const reds = ['#a4472f', '#9a3f2a', '#b05236', '#8f3a27', '#a94d33', '#9e4a35'];
+    for (let r = 0; r < rows; r++) {
+      const off = r % 2 ? w / 2 : 0;
+      for (let c = -1; c < 5; c++) {
+        g.fillStyle = reds[Math.floor(Math.random() * reds.length)];
+        g.fillRect(c * w + off + 2, r * h + 2, w - 4, h - 4);
+        // Fired-clay speckle and a darker burnt end now and then
+        if (Math.random() < 0.25) {
+          g.fillStyle = 'rgba(50,20,15,0.25)';
+          g.fillRect(c * w + off + 2, r * h + 2, (w - 4) * 0.3, h - 4);
+        }
+      }
+    }
+    grain(g, s, 2200, 0.1);
+    bevel(g, s, 10, 0.12, 0.25);
+  });
+}
+
+/** A rough-sawn timber post, the grain running up it. */
+export function postTexture() {
+  return canvasTex(128, (g, s) => {
+    boards(g, s, 1, ['#8f6d47'], true);
+    for (let i = 0; i < 20; i++) {
+      g.fillStyle = `rgba(${55 + Math.random() * 30},${38 + Math.random() * 20},20,0.45)`;
+      g.fillRect(Math.random() * s, 0, 1.5 + Math.random() * 2.5, s);
+    }
+    grain(g, s, 600, 0.1);
+  });
+}
+
+/** A steel oil drum: faded paint, rolled ribs, rust running down from the rims. */
+export function drumSideTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#2f5d8a';
+    g.fillRect(0, 0, s, s);
+    for (const y of [s * 0.3, s * 0.7]) {
+      g.fillStyle = 'rgba(255,255,255,0.18)';
+      g.fillRect(0, y - 4, s, 3);
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(0, y, s, 3);
+    }
+    g.fillStyle = '#4a4f55';
+    g.fillRect(0, 0, s, 7);
+    g.fillRect(0, s - 7, s, 7);
+    // Rust streaks
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle = `rgba(${140 + Math.random() * 40},${60 + Math.random() * 20},25,${0.25 + Math.random() * 0.3})`;
+      const x = Math.random() * s;
+      const top = Math.random() < 0.5;
+      g.fillRect(x, top ? 6 : s - 6 - 10 - Math.random() * 30, 2 + Math.random() * 3, 10 + Math.random() * 30);
+    }
+    grain(g, s, 700, 0.1);
+    const r = g.createLinearGradient(0, 0, s, 0);
+    r.addColorStop(0, 'rgba(0,0,0,0.35)');
+    r.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+    r.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, s, s);
+  });
+}
+
+export function drumTopTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#3a6894';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = '#4a4f55';
+    g.lineWidth = 8;
+    g.beginPath();
+    g.arc(s / 2, s / 2, s / 2 - 5, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.25)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(s / 2, s / 2, s * 0.3, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = '#6b7078';
+    for (const [x, y] of [[s * 0.3, s * 0.32], [s * 0.7, s * 0.7]]) {
+      g.beginPath();
+      g.arc(x, y, 7, 0, Math.PI * 2);
+      g.fill();
+    }
+    grain(g, s, 500, 0.1);
+  });
+}
+
+/** A wooden box of dynamite, stencilled in red. */
+export function dynamiteTexture() {
+  return canvasTex(128, (g, s) => {
+    boards(g, s, 4, ['#b8955f', '#ad8a55', '#bd9a64']);
+    g.fillStyle = 'rgba(175,30,25,0.9)';
+    g.font = 'bold 26px Arial Black, Impact, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('DANGER', s / 2, s * 0.36);
+    g.font = 'bold 15px Arial Black, Impact, sans-serif';
+    g.fillText('EXPLOSIVES', s / 2, s * 0.6);
+    g.fillStyle = 'rgba(175,30,25,0.85)';
+    g.fillRect(14, s * 0.72, s - 28, 6);
+    g.strokeStyle = '#7d6142';
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, s - 10, s - 10);
+    grain(g, s, 500, 0.08);
+    bevel(g, s, 10, 0.15, 0.3);
+    border(g, s, '#3d2b1a', 3);
+  });
+}
+
+/** Corrugated tin, a bit rusty: the slopes of a shed roof. */
+export function tinTexture() {
+  return canvasTex(128, (g, s) => {
+    for (let x = 0; x < s; x += 8) {
+      const grad = g.createLinearGradient(x, 0, x + 8, 0);
+      grad.addColorStop(0, '#8d949b');
+      grad.addColorStop(0.5, '#c3c9ce');
+      grad.addColorStop(1, '#7d848b');
+      g.fillStyle = grad;
+      g.fillRect(x, 0, 8, s);
+    }
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = `rgba(${150 + Math.random() * 30},${70 + Math.random() * 20},30,${0.2 + Math.random() * 0.3})`;
+      g.beginPath();
+      g.ellipse(Math.random() * s, Math.random() * s, 4 + Math.random() * 10, 3 + Math.random() * 6, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    grain(g, s, 400, 0.08);
+  });
+}
+
+/** Rough boards for the gable ends of a shed. */
+export function gableTexture() {
+  return canvasTex(128, (g, s) => {
+    boards(g, s, 6, ['#9b7b55', '#a8875f', '#8f7150'], true);
+    grain(g, s, 400, 0.08);
+  });
+}
+
+/** A steel plate: brushed, a little oily, rivets round the edge. Things slide on it. */
+export function steelPlateTexture() {
+  return canvasTex(128, (g, s) => {
+    const grad = g.createLinearGradient(0, 0, s, s);
+    grad.addColorStop(0, '#aab3bb');
+    grad.addColorStop(0.5, '#d5dce1');
+    grad.addColorStop(1, '#8f99a2');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(255,255,255,0.18)';
+    g.lineWidth = 1;
+    for (let y = 2; y < s; y += 3) {
+      g.beginPath();
+      g.moveTo(0, y + Math.random());
+      g.lineTo(s, y + Math.random());
+      g.stroke();
+    }
+    g.fillStyle = '#6f7880';
+    for (let i = 0; i < 4; i++) {
+      for (const [x, y] of [[10 + i * 36, 10], [10 + i * 36, s - 10], [10, 10 + i * 36], [s - 10, 10 + i * 36]]) {
+        g.beginPath();
+        g.arc(x, y, 3, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    bevel(g, s, 10, 0.3, 0.3);
+    border(g, s, '#4b545c', 3);
+  });
+}
+
+/** A window: a wooden frame and muntins round four panes of glass. */
+export function windowTexture() {
+  return canvasTex(128, (g, s) => {
+    const grad = g.createLinearGradient(0, 0, s, s);
+    grad.addColorStop(0, 'rgba(225,240,248,0.9)');
+    grad.addColorStop(1, 'rgba(150,190,210,0.85)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(255,255,255,0.75)';
+    g.lineCap = 'round';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(24, 52);
+    g.lineTo(48, 24);
+    g.moveTo(82, 104);
+    g.lineTo(104, 78);
+    g.stroke();
+    g.fillStyle = '#8a6a45';
+    g.fillRect(0, 0, s, 10);
+    g.fillRect(0, s - 10, s, 10);
+    g.fillRect(0, 0, 10, s);
+    g.fillRect(s - 10, 0, 10, s);
+    g.fillRect(s / 2 - 3, 0, 6, s);
+    g.fillRect(0, s / 2 - 3, s, 6);
+    border(g, s, '#4a3520', 3);
+  });
+}
+
+/** Sun-baked adobe: tan mud brick with straw in it and soft mortar lines. */
+export function adobeTexture() {
+  return canvasTex(128, (g, s) => {
+    g.fillStyle = '#b98a5e';
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(230,195,150,0.25)';
+    for (let i = 0; i < 60; i++) g.fillRect(Math.random() * s, Math.random() * s, 4, 3);
+    g.strokeStyle = 'rgba(225,190,120,0.5)';
+    g.lineWidth = 1.5;
+    for (let i = 0; i < 18; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 6 + Math.random() * 8, y + (Math.random() - 0.5) * 5);
+      g.stroke();
+    }
+    g.fillStyle = '#d2ac83';
+    g.fillRect(0, s / 2 - 3, s, 6);
+    g.fillRect(s / 2 - 3, 0, 6, s / 2);
+    g.fillRect(s / 4 - 3, s / 2, 6, s / 2);
+    g.fillRect((s * 3) / 4 - 3, s / 2, 6, s / 2);
+    grain(g, s, 600, 0.09);
+    bevel(g, s, 10, 0.15, 0.3);
+    border(g, s, '#6e4c30', 3);
+  });
+}
+
+/** Plain weathered planks, for bridges and shelves. */
+export function boardTexture() {
+  return canvasTex(128, (g, s) => {
+    boards(g, s, 4, ['#a8875f', '#9b7b55', '#b2916a']);
+    grain(g, s, 400, 0.08);
+    border(g, s, '#3d2b1a', 3);
+  });
+}
+
+/** High desert dirt: tan soil, gravel, dry grass and the odd bit of sage. */
+export function soilTexture() {
+  return canvasTex(
+    256,
+    (g, s) => {
+      g.fillStyle = '#c4a57a';
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = Math.random() < 0.5 ? 'rgba(160,125,85,0.25)' : 'rgba(215,190,150,0.25)';
+        g.beginPath();
+        g.ellipse(Math.random() * s, Math.random() * s, 10 + Math.random() * 30, 5 + Math.random() * 14, Math.random() * 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 1400; i++) {
+        const r = Math.random();
+        g.fillStyle = r < 0.4 ? 'rgba(120,95,70,0.45)' : r < 0.75 ? 'rgba(235,215,185,0.4)' : 'rgba(110,110,105,0.4)';
+        g.fillRect(Math.random() * s, Math.random() * s, 1.5 + Math.random() * 1.5, 1.5 + Math.random() * 1.5);
+      }
+      // Dry grass tufts and sage
+      for (let i = 0; i < 90; i++) {
+        const x = Math.random() * s;
+        const y = Math.random() * s;
+        g.strokeStyle = Math.random() < 0.6 ? 'rgba(190,170,110,0.7)' : 'rgba(125,140,105,0.7)';
+        g.lineWidth = 1;
+        for (let k = 0; k < 4; k++) {
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x + (Math.random() - 0.5) * 6, y - 3 - Math.random() * 4);
+          g.stroke();
+        }
+      }
+    },
+    40,
+  );
+}
+
+/** A clear high desert sky: deep blue overhead, pale and hazy at the horizon. */
+export function desertSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#2f6db3');
+  grad.addColorStop(0.45, '#5f9bd6');
+  grad.addColorStop(0.75, '#a9cbe6');
+  grad.addColorStop(1, '#e9e2cf');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** The sun: a bright disc with a soft glow round it. */
+export function desertSunTexture() {
+  return canvasTex(256, (g, s) => {
+    const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    grad.addColorStop(0, 'rgba(255,255,245,1)');
+    grad.addColorStop(0.22, 'rgba(255,250,225,1)');
+    grad.addColorStop(0.3, 'rgba(255,240,200,0.55)');
+    grad.addColorStop(1, 'rgba(255,230,180,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+  });
+}
+
+/** The floating rock's top: packed dirt with gravel and dry grass. */
+export function dirtTopTexture() {
+  return canvasTex(256, (g, s) => {
+    g.fillStyle = '#b39169';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1600; i++) {
+      const r = Math.random();
+      g.fillStyle = r < 0.45 ? 'rgba(110,85,60,0.4)' : r < 0.8 ? 'rgba(220,195,160,0.4)' : 'rgba(100,100,95,0.45)';
+      g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      g.strokeStyle = 'rgba(185,165,105,0.75)';
+      for (let k = 0; k < 4; k++) {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + (Math.random() - 0.5) * 7, y - 3 - Math.random() * 5);
+        g.stroke();
+      }
+    }
   });
 }

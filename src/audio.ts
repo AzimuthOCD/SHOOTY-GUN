@@ -101,7 +101,7 @@ function tone(freq: number, endFreq: number, dur: number, type: OscillatorType, 
   o.stop(t + dur + 0.02);
 }
 
-/** A slice of filtered noise: the body of thuds, cracks, swooshes and sleigh bells. */
+/** A slice of filtered noise: the body of thuds, cracks and swooshes. */
 function hiss(dur: number, type: BiquadFilterType, freq: number, endFreq: number, q: number, vol: number, delay = 0, wet = 0) {
   if (!ready()) return;
   const c = ctx!;
@@ -135,20 +135,13 @@ function heavy(play: () => void) {
 
 const vary = (x: number, amt = 0.08) => x * (1 + (Math.random() * 2 - 1) * amt);
 
-/** Sleigh bells: a quick shake of bright metallic noise. */
-function jingle(delay: number, vol = 0.12, shakes = 4) {
-  for (let i = 0; i < shakes; i++) hiss(0.09, 'bandpass', vary(7200, 0.1), 5200, 6, vol, delay + i * 0.035 + Math.random() * 0.01, 0.4);
-}
-
 export type HitMaterial =
-  | 'gift'
   | 'wood'
   | 'barrel'
   | 'adobe'
   | 'stone'
   | 'glass'
-  | 'snow'
-  | 'cookie'
+  | 'brush'
   | 'metal'
   | 'concrete'
   | 'drywall'
@@ -196,11 +189,6 @@ export const sfx = {
   hit(strength = 1, mat: HitMaterial = 'wood') {
     const v = Math.min(1, Math.max(0.12, strength * 0.35));
     switch (mat) {
-      case 'gift': // cardboard box with paper wrap: papery thump and a rustle
-        tone(vary(115), 70, 0.09, 'sine', 0.4 * v);
-        hiss(0.08, 'lowpass', vary(1100), 300, 1, 0.45 * v);
-        hiss(0.06, 'highpass', 4500, 3000, 0.7, 0.06 * v, 0.02);
-        break;
       case 'wood': // a solid plank: hard "tok"
       case 'tnt':
         tone(vary(240), 150, 0.08, 'triangle', 0.35 * v);
@@ -227,13 +215,9 @@ export const sfx = {
         tone(vary(4700, 0.05), 4600, 0.12, 'sine', 0.07 * v, 0, 0.5);
         hiss(0.02, 'highpass', 6000, 5000, 0.7, 0.2 * v);
         break;
-      case 'snow': // packed snow: soft crunch
+      case 'brush': // a dry tumbleweed: soft twiggy crunch
         hiss(0.12, 'lowpass', vary(900), 250, 0.7, 0.4 * v);
         grit(v * 0.35, 2600, 6, 0.08);
-        break;
-      case 'cookie': // gingerbread: a crisp snap
-        tone(vary(180), 90, 0.06, 'sine', 0.25 * v);
-        for (let i = 0; i < 5; i++) hiss(0.015, 'bandpass', vary(3200, 0.3), 2500, 3, 0.25 * v, i * 0.012);
         break;
       case 'metal': {
         // steel: a clang that rings out, like a 3-gun target
@@ -323,14 +307,13 @@ export const sfx = {
     hiss(1.2, 'lowpass', 400, 40, 0.7, 0.1, 0.95, 0.6);
   },
   win() {
-    // A festive run up the scale with sleigh bells shaking along
+    // A bright run up the scale
     [523, 659, 784, 1047, 1319].forEach((f, i) => {
       tone(f, f, 0.45, 'triangle', 0.16, i * 0.09, 0.35);
       tone(f * 2, f * 2, 0.2, 'sine', 0.05, i * 0.09, 0.35);
     });
     tone(1568, 1568, 0.9, 'sine', 0.14, 0.5, 0.6);
     tone(2093, 2093, 0.9, 'sine', 0.08, 0.5, 0.6);
-    for (let i = 0; i < 4; i++) jingle(0.05 + i * 0.18);
   },
   lose() {
     // Sad trombone, three steps down with a wobble on the last one

@@ -3,13 +3,13 @@
 // depth 2 is a 5 wide, 3 tall, 2 deep tower. The bottom row sits on the rock.
 //   C crate    S stone (heavy)    G glass (shatters)    B barrel (upright drum)
 //   T TNT      = plank (a run of = becomes one slab across the full depth)
-//   O snowball (rolls, poofs when hit)
-//   ^ gingerbread roof (a snowy wedge across the full depth)
+//   O tumbleweed (rolls, poofs when hit)
+//   ^ tin roof (a corrugated wedge across the full depth)
 //   P pillar: a tall column that runs up through every | stacked above it
-//   H tall gift: a big present standing on end, as tall as the | stacked above it. Wide
+//   H brick wall: a section of wall standing on end, as tall as the | stacked above it. Wide
 //     and thin front to back, so a hit tips it over backward into the next one.
 //   W one-ton iron weight: shotproof, crushes whatever it falls on, doesn't count as a target
-//   I ice: never breaks from a shot, just skates away; whatever sits on it slides too
+//   I sheet steel: never breaks from a shot, just skates away; whatever sits on it slides too
 //   L log: lies front to back, rolls once it's loose
 //   # concrete beam: a run of # is one heavy lintel across the whole run (a row of its own)
 // Anything that falls more than about a metre takes damage, and heavy pieces crush what
@@ -97,7 +97,7 @@ const PUZZLES: LevelDef[] = [
   { name: 'HEAVY TOP', tip: 'Those weights are a ton each. Let them through.', ammo: 6, par: 3, depth: 1, rows: ['WWWWW', 'GGGGG', 'CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
   { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 11, par: 7, depth: 1, rows: ['SSSSS', 'SSSSS', 'SSTSS', 'SSSSS', 'GGGGG'] },
   { name: 'DEAD WEIGHT', tip: 'A falling ton crushes stone.', ammo: 9, par: 5, depth: 1, rows: ['W...W', 'G...G', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS'] },
-  { name: 'ICE SHELF', tip: 'Ice is slippery. Pull the glass out from under it.', ammo: 12, par: 7, depth: 2, rows: ['|.|.|', 'H.H.H', 'IIIII', 'GGGGG'] },
+  { name: 'SLICK SHELF', tip: 'Sheet steel is slick. Pull the glass out from under it.', ammo: 12, par: 7, depth: 2, rows: ['|.|.|', 'H.H.H', 'IIIII', 'GGGGG'] },
   { name: 'TIMBER', tip: 'Glass legs. Kick them out.', ammo: 11, par: 6, depth: 3, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'G.G.G.G'] },
   { name: 'LOG ROLL', tip: 'Logs roll. Give them a slope.', ammo: 21, par: 14, depth: 1, rows: ['L.L.L.L', 'CCCCCCC', 'CSCSCSC', 'GGGGGGG'] },
   { name: 'LOAD BEARING', tip: 'Iron on one side, glass on the other.', ammo: 16, par: 10, depth: 1, rows: ['CCCCC', 'SCSCS', 'CCCCC', 'IIIII', 'WWGGG'] },
@@ -115,14 +115,14 @@ const PUZZLES: LevelDef[] = [
   },
 ];
 
-// Tall gifts (H) stand on end and tip over backward: lined up front to back they go down
+// Brick walls (H) stand on end and tip over backward: lined up front to back they go down
 // like dominoes, so one good shot can take a whole row.
 const twin = (rows: string[], depth = 2, bridge: string[] = ['C', 'C']): LevelDef => ({
   ammo: 12,
   depth,
   rows: [],
   platforms: [
-    // A little room at the edges, so the bridge's ends don't lean on the gifts.
+    // A little room at the edges, so the bridge's ends don't lean on the walls.
     { x: -2.35, w: 3.8, depth, rows },
     { x: 2.35, w: 3.8, depth, rows },
   ],
@@ -132,10 +132,12 @@ const twin = (rows: string[], depth = 2, bridge: string[] = ['C', 'C']): LevelDe
 // Every block level has at least 20 targets, and they get bigger as you go.
 export const LEVELS: LevelDef[] = [
   { ammo: 10, depth: 1, rows: ['CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
-  { ammo: 10, depth: 2, rows: ['..C..', '.CCC.', 'CCCCC', 'CCCCC'] },
-  // The first tall gifts: knock one over backward
+  // A ranch shack: adobe walls, two windows, a tin roof
+  { ammo: 10, depth: 2, rows: ['^^^^^', 'SGCGS', 'SCCCS'] },
+  // The first brick walls: knock one over backward
   { ammo: 9, depth: 2, rows: ['|.|.|', 'H.H.H', 'CCCCC', 'CCCCC'] },
-  { ammo: 10, depth: 2, rows: ['GGGGG', 'CCCCC', 'CBCBC', 'CCCCC'] },
+  // A water tank: oil drums on a plank deck, up on crates
+  { ammo: 10, depth: 2, rows: ['.BBB.', '=====', 'C.C.C', 'C.C.C', 'SSSSS'] },
   { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC', 'CCCCC'] },
   { ammo: 11, depth: 3, rows: ['|.|.|', '|.|.|', 'H.H.H', 'SCSCS'] },
   // A skyline: the middle one stands tallest
@@ -169,12 +171,13 @@ export const LEVELS: LevelDef[] = [
   twin(['|.|', '|.|', 'H.H', 'CCC'], 3),
   { ammo: 10, depth: 2, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'GCGCGCG'] },
   { ammo: 12, depth: 3, rows: ['|...|', 'H.T.H', 'CCCCC', 'CCCCC'] },
-  // Two stories: a tall gift standing on a crate between two more
+  // Two stories: a brick wall standing on a crate between two more
   { ammo: 16, depth: 2, rows: ['..|..', '.|H|.', '.HCH.', 'CCCCC', 'CCCCC'] },
-  { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
+  // A brick wall with windows
+  { ammo: 16, depth: 2, rows: ['|G|G|G|', 'HGHGHGH', 'SSSSSSS'] },
   { ammo: 9, depth: 2, rows: ['|.....|', '|.|.|.|', 'H.H.H.H', 'SSSSSSS'] },
   { ammo: 12, depth: 4, rows: ['.|.|.', '.H.H.', 'CCCCC'] },
-  // A low wall in front, a row of tall gifts behind it
+  // A low wall in front, a row of brick walls behind it
   {
     ammo: 14,
     depth: 2,
@@ -196,14 +199,15 @@ export const LEVELS: LevelDef[] = [
       { x: 0, z: 9, rows: ['^.^', 'C.C', '|.|', 'P.P', 'CCC'] },
     ],
   },
-  // Tall gifts on ice: they skate as they fall
+  // Brick walls on sheet steel: they skate as they fall
   { ammo: 16, depth: 3, rows: ['|.|.|', 'H.H.H', 'IIIII', 'SCCCS'] },
   { ammo: 16, depth: 2, rows: ['|.T.|', '|.C.|', 'H.C.H', 'CCCCC'] },
   { ammo: 11, depth: 3, rows: ['|.|.|.|', 'H.H.H.H', 'GGGGGGG'] },
   { ammo: 18, depth: 2, rows: ['...|...', '.|.|.|.', '.H.H.H.', 'SSCTCSS', 'SCCCCCS'] },
-  { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
+  // A pueblo: stepped adobe with windows
+  { ammo: 16, depth: 2, rows: ['..SS...', '.SSSS..', 'SSGSSGS', 'SCSSSCS'] },
   { ammo: 10, depth: 4, rows: ['|...|', 'H.T.H', 'CCCCC'] },
-  // Two tall-gift rocks, and a row of tall gifts behind them
+  // Two brick-wall rocks, and a row of brick walls behind them
   {
     ammo: 16,
     depth: 2,
@@ -243,7 +247,7 @@ export const LEVELS: LevelDef[] = [
     bridges: [{ a: 1, b: 2 }],
   },
   { ammo: 16, depth: 2, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'CTCCCTC', 'CCCCCCC'] },
-  // Downtown: tall gifts of different heights
+  // Downtown: brick walls of different heights
   {
     ammo: 16,
     depth: 3,
@@ -359,9 +363,13 @@ function generateLevel(index: number): LevelDef {
   if (index % 8 === 6) return dominoes(rnd, need);
   if (index % 4 === 3) return multiRock(rnd, need);
   if (index % 4 === 0 || index % 4 === 2) return skyline(rnd, need);
-  // A compound: tall gifts and towers on narrow rocks (so it all fits an upright phone),
+  // A compound: walls, buildings and towers on narrow rocks (so it all fits an upright phone),
   // deeper and then more rocks until there's enough to knock down.
-  const piece = () => (rnd() < 0.65 ? gifts(rnd, rnd() < 0.5 ? 5 : 7) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4)));
+  const piece = () => {
+    const r = rnd();
+    const cols = rnd() < 0.5 ? 5 : 7;
+    return r < 0.45 ? walls(rnd, cols) : r < 0.75 ? building(rnd, cols) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4));
+  };
   const rocks: string[][] = [piece()];
   let depth = 2;
   const total = () => rocks.reduce((n, r) => n + countRows(r, depth), 0);
@@ -381,8 +389,8 @@ function generateLevel(index: number): LevelDef {
 /** The widest a rock's rows may be: wider won't fit an upright phone. */
 const ROCK_COLS = 7;
 
-/** Rows of tall gifts lined up front to back, deep enough to make the count: knock the
- *  front one and the row goes down behind it. Now and then on glass or ice. */
+/** Rows of brick walls lined up front to back, deep enough to make the count: knock the
+ *  front one and the row goes down behind it. Now and then on glass or sheet steel. */
 function dominoes(rnd: () => number, need: number): LevelDef {
   const tall = 2 + Math.floor(rnd() * 3);
   const r = rnd();
@@ -393,13 +401,13 @@ function dominoes(rnd: () => number, need: number): LevelDef {
   return { ammo: 10, depth, rows };
 }
 
-/** A skyline on two or three rocks: tall gifts of different heights on solid bases. */
+/** A skyline on two or three rocks: brick walls of different heights on solid bases. */
 function skyline(rnd: () => number, need: number): LevelDef {
   let def: LevelDef = { ammo: 12, depth: 2, rows: [] };
   for (let tries = 0; tries < 10; tries++) {
     const depth = 2 + Math.floor(tries / 3);
     const three = tries % 2 === 1;
-    const rock = () => gifts(rnd, 3);
+    const rock = () => walls(rnd, 3);
     def = three
       ? {
           ammo: 12,
@@ -408,7 +416,7 @@ function skyline(rnd: () => number, need: number): LevelDef {
           platforms: [
             { x: -2.35, depth, rows: rock() },
             { x: 2.35, depth, rows: rock() },
-            { x: 0, z: 5, w: 7.3, depth, rows: gifts(rnd, 7) },
+            { x: 0, z: 5, w: 7.3, depth, rows: walls(rnd, 7) },
           ],
         }
       : { ammo: 12, depth, rows: [], platforms: [{ x: -2.35, depth, rows: rock() }, { x: 2.35, depth, rows: rock() }] };
@@ -420,7 +428,7 @@ function skyline(rnd: () => number, need: number): LevelDef {
 /** Endless levels on several rocks: twins with a bridge, two rows, or three in a row. */
 function multiRock(rnd: () => number, need: number): LevelDef {
   const kind = Math.floor(rnd() * 3);
-  // No snowballs on the bridge: one rolls off by itself and knocks the tall gifts over.
+  // No tumbleweeds on the bridge: one rolls off by itself and knocks the walls over.
   const bridgeRows = () => (rnd() < 0.6 ? ['C', 'C'] : ['B', 'C']);
   // Try a few layouts and keep the first that's big enough without being huge.
   let best: LevelDef | null = null;
@@ -434,8 +442,8 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         depth,
         rows: [],
         platforms: [
-          { x: -2.35, w: 3.8, depth, rows: gifts(rnd, 3) },
-          { x: 2.35, w: 3.8, depth, rows: gifts(rnd, 3) },
+          { x: -2.35, w: 3.8, depth, rows: walls(rnd, 3) },
+          { x: 2.35, w: 3.8, depth, rows: walls(rnd, 3) },
         ],
         bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
@@ -446,7 +454,7 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         rows: [],
         platforms: [
           { x: 0, w: 7.3, depth, rows: tower(rnd, 7, 3) },
-          { x: 0, z: 5, depth, rows: gifts(rnd, 7) },
+          { x: 0, z: 5, depth, rows: walls(rnd, 7) },
         ],
       };
     } else {
@@ -457,7 +465,7 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         platforms: [
           { x: -2.35, w: 3.8, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
           { x: 2.35, w: 3.8, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
-          { x: 0, z: 5, w: 7.3, depth, rows: gifts(rnd, 7) },
+          { x: 0, z: 5, w: 7.3, depth, rows: walls(rnd, 7) },
         ],
         bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
@@ -473,24 +481,24 @@ function multiRock(rnd: () => number, need: number): LevelDef {
   return best!;
 }
 
-/** Tall gifts standing on a solid base: every other column a gift two to four high,
+/** Brick walls standing on a solid base: every other column a wall two to four high,
  *  sometimes with TNT or a barrel between them, on one or two rows of crates, adobe or
- *  glass. Glass under a gift gives way at a touch and drops it. Rows come out top first,
+ *  glass. Glass under a wall gives way at a touch and drops it. Rows come out top first,
  *  all `cols` wide. */
-function gifts(rnd: () => number, cols: number): string[] {
+function walls(rnd: () => number, cols: number): string[] {
   const baseRows = 1 + Math.floor(rnd() * 2);
   const base: string[] = [];
   for (let y = 0; y < baseRows; y++) {
     let row = '';
     for (let x = 0; x < cols; x++) {
       const q = rnd();
-      // No lone ice block: a tall gift standing on one slides off by itself.
+      // No lone steel sheet: a wall standing on one slides off by itself.
       row += y === 0 && q < 0.25 ? 'S' : q < 0.6 ? 'C' : q < 0.78 ? 'S' : q < 0.92 ? 'G' : 'T';
     }
     base.push(row);
   }
   const heights = Array.from({ length: cols }, (_, x) => (x % 2 === 0 ? 2 + Math.floor(rnd() * 3) : 0));
-  // Between the gifts, now and then a short stack: TNT, a barrel or a crate or two.
+  // Between the walls, now and then a short stack: TNT, a barrel or a crate or two.
   const between = Array.from({ length: cols }, (_, x) => (x % 2 === 1 && rnd() < 0.45 ? (rnd() < 0.3 ? 'T' : rnd() < 0.5 ? 'B' : 'C') : ''));
   const top = Math.max(...heights);
   const rows: string[] = [];
@@ -504,6 +512,17 @@ function gifts(rnd: () => number, cols: number): string[] {
     rows.push(row);
   }
   return [...rows, ...base];
+}
+
+/** A real-looking building, `cols` wide: a ranch shack, a brick wall with windows, a water
+ *  tank up on crates, or a stepped adobe pueblo. Rows come out top first. */
+function building(rnd: () => number, cols: number): string[] {
+  const five = cols === 5;
+  const pick = Math.floor(rnd() * 4);
+  if (pick === 0) return five ? ['^^^^^', 'SGCGS', 'SCCCS'] : ['^^^^^^^', 'SGCTCGS', 'SCCCCCS', 'SSSSSSS'];
+  if (pick === 1) return five ? ['|G|G|', 'HGHGH', 'SSSSS'] : ['|G|G|G|', 'HGHGHGH', 'CCCCCCC'];
+  if (pick === 2) return five ? ['.BBB.', '=====', 'C.C.C', 'C.C.C'] : ['.BBBBB.', '=======', 'C.C.C.C', 'C.C.C.C', 'SSSSSSS'];
+  return five ? ['.SS..', 'SSSS.', 'SGSGS', 'SCSCS'] : ['..SS...', '.SSSS..', 'SSGSSGS', 'SCSSSCS'];
 }
 
 /** A tall, narrow stack, built from the bottom up so every block has something under it. */
@@ -523,7 +542,7 @@ function tower(rnd: () => number, cols: number, height: number): string[] {
     let row = '';
     for (let x = 0; x < cols; x++) {
       const below = y === 0 ? 'S' : bottomUp[y - 1][x];
-      // Nothing on top of an empty cell or a rolling snowball; thin out toward the top.
+      // Nothing on top of an empty cell or a rolling tumbleweed; thin out toward the top.
       const open = below === '.' || below === 'O' || rnd() < (y / height) * 0.45;
       row += y === 0 ? (rnd() < 0.3 ? 'S' : 'C') : open ? '.' : pick();
     }
@@ -544,7 +563,7 @@ function tower(rnd: () => number, cols: number, height: number): string[] {
       }
     }
   }
-  // A gingerbread roof on top now and then.
+  // A tin roof on top now and then.
   if (rnd() < 0.4) rows.unshift(rows[0].replace(/[^.]/g, (c) => (c === 'O' || c === '|' ? '.' : '^')));
   return rows;
 }

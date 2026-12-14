@@ -16,19 +16,19 @@ export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank'
   | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle'
   // Puzzle pieces: a one-ton iron weight, slippery ice, a rolling log, a heavy concrete beam
   | 'weight' | 'ice' | 'log' | 'beam'
-  // A tall gift standing on end: wide, thin front to back, easy to tip over
+  // A brick wall section standing on end: wide, thin front to back, easy to tip over
   | 'tall';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
-  crate: '#d62839',
-  stone: '#c4703f',
+  crate: '#a8875f',
+  stone: '#b98a5e',
   glass: '#e6f7ff',
-  barrel: '#e5383b',
-  tnt: '#e5383b',
-  plank: '#d98b45',
-  pillar: '#f5ecd7',
-  snowball: '#ffffff',
-  roof: '#9c5a2e',
+  barrel: '#2f5d8a',
+  tnt: '#b8955f',
+  plank: '#a8875f',
+  pillar: '#8f6d47',
+  snowball: '#a8875a',
+  roof: '#a9b0b6',
   house: '#f3e6cf',
   office: '#cfc8bb',
   tower: '#7fc0ee',
@@ -39,10 +39,10 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   ice: '#bfeeff',
   log: '#8a5a2b',
   beam: '#b9b4ab',
-  tall: '#1fbf63',
+  tall: '#a4472f',
 };
 
-// Festive colours for the win confetti
+// Colours for the win confetti
 export const BALL_COLORS = ['#e5383b', '#ffc21a', '#1fbf63', '#d9dde8', '#2ec4c4'];
 
 const ramp = tex.toonRamp();
@@ -64,9 +64,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 export const scene = new THREE.Scene();
-scene.background = tex.skyTexture();
-// Thin enough to see down a 600 yard range, still pink at the horizon.
-scene.fog = new THREE.Fog('#c8608a', 110, 1500);
+scene.background = tex.desertSkyTexture();
+// Thin enough to see down a 600 yard range, hazy blue at the far mountains.
+scene.fog = new THREE.Fog('#c9d6df', 140, 1900);
 
 export const camera = new THREE.PerspectiveCamera(50, 1, 0.15, 3000);
 
@@ -411,8 +411,8 @@ export function updateCamera(dt: number) {
 
 // ---------------------------------------------------------------- lights
 
-scene.add(new THREE.HemisphereLight('#d9dcff', '#c9783f', 1.5));
-const sunLight = new THREE.DirectionalLight('#ffe6cc', 2.3);
+scene.add(new THREE.HemisphereLight('#cfe3ff', '#b08a60', 1.5));
+const sunLight = new THREE.DirectionalLight('#fff4e0', 2.4);
 sunLight.position.set(9, 22, 6);
 sunLight.target.position.set(0, 4, ROCK_Z);
 sunLight.castShadow = true;
@@ -429,7 +429,7 @@ scene.add(sunLight, sunLight.target);
 // ---------------------------------------------------------------- environment
 
 function sandMap() {
-  const m = tex.sandTexture();
+  const m = tex.soilTexture();
   m.repeat.multiplyScalar(5);
   return m;
 }
@@ -443,15 +443,14 @@ scene.add(sand);
 
 const sun = new THREE.Mesh(
   new THREE.PlaneGeometry(70, 70),
-  new THREE.MeshBasicMaterial({ map: tex.sunTexture(), transparent: true, fog: false, depthWrite: false }),
+  new THREE.MeshBasicMaterial({ map: tex.desertSunTexture(), transparent: true, fog: false, depthWrite: false }),
 );
 // Way out past the end of the range so nothing downrange sits behind it.
-sun.scale.setScalar(9);
-sun.position.set(160, 125, -1530);
+sun.scale.setScalar(4);
+sun.position.set(420, 330, -1700);
 scene.add(sun);
 
-// Banded cliffs with a dusting of snow on top
-/** Backdrop pieces (mesas, trees, cacti, the snowman) that can step aside for a sight line. */
+/** Backdrop pieces (buttes, junipers, boulders) that can step aside for a sight line. */
 const scenery: { obj: THREE.Object3D; sphere: THREE.Sphere | null }[] = [];
 function backdrop(obj: THREE.Object3D) {
   scenery.push({ obj, sphere: null });
@@ -474,7 +473,8 @@ export function clearSightLines(eye: THREE.Vector3, targets: THREE.Vector3[]) {
   }
 }
 const mesaMaps = new Map<string, THREE.Texture>();
-const mesaSnow = new THREE.MeshLambertMaterial({ color: '#fdf6ff', flatShading: true });
+const mesaTopMat = new THREE.MeshLambertMaterial({ color: '#a88a62', flatShading: true });
+/** A butte: banded cliffs under a flat top of scrubby dirt. */
 function mesa(x: number, z: number, w: number, h: number, color: string) {
   let map = mesaMaps.get(color);
   if (!map) {
@@ -484,14 +484,20 @@ function mesa(x: number, z: number, w: number, h: number, color: string) {
     mesaMaps.set(color, map);
   }
   const side = new THREE.MeshLambertMaterial({ map, flatShading: true });
-  const geo = new THREE.CylinderGeometry(w * 0.75, w, h, 7, 1);
-  const m = new THREE.Mesh(geo, [side, mesaSnow, side]);
+  const geo = new THREE.CylinderGeometry(w * 0.72, w, h, 8, 3);
+  // Knock the walls about so it reads as eroded rock
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(pos.getY(i)) < h / 2 - 0.01) {
+      const k = 0.88 + mesaRnd() * 0.22;
+      pos.setX(i, pos.getX(i) * k);
+      pos.setZ(i, pos.getZ(i) * k);
+    }
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, [side, mesaTopMat, side]);
   m.position.set(x, h / 2 - 0.5, z);
-  m.rotation.y = Math.random() * Math.PI;
-  // Snow spilling over the rim
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.76, w * 0.77, h * 0.06, 7, 1), mesaSnow);
-  rim.position.y = h / 2 - h * 0.03;
-  m.add(rim);
+  m.rotation.y = mesaRnd() * Math.PI;
   scene.add(m);
   backdrop(m);
 }
@@ -499,149 +505,141 @@ const mesaRnd = (() => {
   let s = 11;
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 })();
-for (let i = 0; i < 14; i++) {
+const BUTTE = ['#9b5a3a', '#a86a45', '#8a5034'];
+for (let i = 0; i < 10; i++) {
   const side = i % 2 === 0 ? -1 : 1;
   const w = 8 + mesaRnd() * 12;
   // Out of the way of the shooting lane down the middle
-  const x = side * (16 + w + mesaRnd() * 70);
-  const z = -70 - mesaRnd() * 80;
-  mesa(x, z, w, 10 + mesaRnd() * 24, i % 3 === 0 ? '#8e3a74' : '#a8467a');
+  const x = side * (22 + w + mesaRnd() * 80);
+  const z = -90 - mesaRnd() * 120;
+  mesa(x, z, w, 8 + mesaRnd() * 18, BUTTE[i % 3]);
 }
-// The backstop: a big mesa at the far end of the range
-mesa(-10, -800, 120, 80, '#7c3270');
-mesa(150, -700, 70, 95, '#8e3a74');
-mesa(-170, -720, 80, 70, '#a8467a');
-mesa(38, -120, 16, 26, '#8e3a74');
+mesa(46, -150, 16, 22, BUTTE[0]);
+mesa(-60, -230, 22, 18, BUTTE[2]);
 
-// ---------------------------------------------------------------- Arizona Christmas
-
-// Twinkling bulbs share four glowing materials whose brightness pulses out of step.
-const BULB_COLORS = ['#ff4f5e', '#ffd23f', '#3ee07c', '#4fb3ff'];
-const bulbMats = BULB_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c }));
-const bulbBase = BULB_COLORS.map((c) => new THREE.Color(c));
-const bulbGeo = new THREE.SphereGeometry(0.09, 8, 6);
-let bulbCount = 0;
-
-function bulb(parent: THREE.Object3D, x: number, y: number, z: number, scale = 1) {
-  const b = new THREE.Mesh(bulbGeo, bulbMats[bulbCount++ % bulbMats.length]);
-  b.position.set(x, y, z);
-  b.scale.setScalar(scale);
-  parent.add(b);
-}
-
-/** Wraps a spiral of lights around a vertical trunk. */
-function addLightSpiral(parent: THREE.Object3D, radius: number, y0: number, y1: number, turns: number, count: number) {
-  for (let i = 0; i < count; i++) {
-    const k = i / (count - 1);
-    const a = k * turns * Math.PI * 2;
-    bulb(parent, Math.cos(a) * radius, y0 + (y1 - y0) * k, Math.sin(a) * radius);
+/** A mountain range: a jagged ridge line, wide and far off, lit flat so it reads as low poly. */
+function range(z: number, height: number, color: string, seed: number) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  const half = 2600;
+  const n = 90;
+  const peaks: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const x = i / n;
+    const big = Math.sin(x * Math.PI * (3 + seed % 3) + seed) * 0.35 + Math.sin(x * Math.PI * 9 + seed * 2) * 0.18;
+    peaks.push(height * (0.55 + big + (rnd() - 0.5) * 0.35));
   }
+  const pos: number[] = [];
+  const col: number[] = [];
+  const base = new THREE.Color(color);
+  const foot = base.clone().offsetHSL(0, 0, -0.06);
+  for (let i = 0; i < n; i++) {
+    const x0 = -half + (2 * half * i) / n;
+    const x1 = -half + (2 * half * (i + 1)) / n;
+    const y0 = Math.max(10, peaks[i]);
+    const y1 = Math.max(10, peaks[i + 1]);
+    // Each segment is a pair of triangles from the ground up to the ridge, leaning back a touch.
+    const zb = z + 40;
+    const zt = z - 30 - rnd() * 40;
+    const lit = base.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.08 + (i % 2 ? 0.03 : -0.02));
+    pos.push(x0, -2, zb, x1, -2, zb, x0, y0, zt, x1, -2, zb, x1, y1, zt, x0, y0, zt);
+    for (let k = 0; k < 6; k++) {
+      const top = k === 2 || k === 4 || k === 5;
+      const c = top ? lit : foot;
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+  scene.add(m);
 }
+// Far blue peaks, then a nearer brown range in front of them
+range(-1450, 260, '#7f93ad', 7);
+range(-1150, 150, '#8e7a68', 23);
+range(-950, 80, '#9a7a5c', 41);
 
-const hatRed = toon({ color: '#d62839' });
-const hatWhite = toon({ color: '#fff7f2' });
-function santaHat(r: number) {
+// Junipers: squat dark green trees, a few clumps of foliage on a twisted trunk.
+const juniperMats = ['#3f5b3a', '#4a6741', '#35503a'].map((c) => toon({ color: c }));
+const juniperTrunk = toon({ color: '#6a5140' });
+const juniperGeo = new THREE.IcosahedronGeometry(1, 0);
+function juniper(x: number, z: number, s: number) {
   const g = new THREE.Group();
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(r, r * 2.2, 16), hatRed);
-  cone.position.y = r * 1.1;
-  cone.rotation.z = 0.15;
-  const brim = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.28, 10, 20), hatWhite);
-  brim.rotation.x = Math.PI / 2;
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(r * 0.3, 10, 8), hatWhite);
-  pom.position.set(r * 0.33, r * 2.2, 0);
-  g.add(cone, brim, pom);
-  return g;
-}
-
-// Smooth toon snowball (used for the desert snowman).
-function tumbleweed(r: number, color: string) {
-  return new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), toon({ color }));
-}
-
-/** A desert snowman: three white-painted tumbleweeds in a cowboy hat. */
-function tumbleweedSnowman(x: number, z: number, rotY: number) {
-  const g = new THREE.Group();
-  const sizes = [1.0, 0.75, 0.55];
-  let y = 0;
-  sizes.forEach((r, i) => {
-    y += i === 0 ? r : r * 1.6;
-    const t = tumbleweed(r, '#f5f2ec');
-    t.position.y = y;
-    g.add(t);
-  });
-  const headY = y;
-  const coal = toon({ color: '#2a2233' });
-  for (const sx of [-0.18, 0.18]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), coal);
-    eye.position.set(sx, headY + 0.12, 0.5);
-    g.add(eye);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 1, 6), juniperTrunk);
+  trunk.position.y = 0.5;
+  trunk.rotation.z = (mesaRnd() - 0.5) * 0.4;
+  g.add(trunk);
+  const clumps = 4 + Math.floor(mesaRnd() * 3);
+  for (let i = 0; i < clumps; i++) {
+    const c = new THREE.Mesh(juniperGeo, juniperMats[i % 3]);
+    const a = (i / clumps) * Math.PI * 2;
+    const r = i === 0 ? 0 : 0.45;
+    c.position.set(Math.cos(a) * r, 1.1 + mesaRnd() * 0.8 + (i === 0 ? 0.5 : 0), Math.sin(a) * r);
+    c.scale.set(0.7 + mesaRnd() * 0.3, 0.6 + mesaRnd() * 0.4, 0.7 + mesaRnd() * 0.3);
+    g.add(c);
   }
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.45, 10), toon({ color: '#ff8a1f' }));
-  nose.rotation.x = Math.PI / 2;
-  nose.position.set(0, headY, 0.72);
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.12, 8, 18), toon({ color: '#d62839' }));
-  scarf.rotation.x = Math.PI / 2;
-  scarf.position.y = headY - 0.45;
-  // Cowboy hat: wide brim with the sides curled up, tall crown with a band
-  const hatMat = toon({ color: '#7a4a2a' });
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 24), hatMat);
-  brim.scale.z = 0.8;
-  brim.position.y = headY + 0.48;
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.5, 18), hatMat);
-  crown.position.y = headY + 0.74;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.1, 18), toon({ color: '#1f9d55' }));
-  band.position.y = headY + 0.56;
-  for (const side of [-1, 1]) {
-    const curl = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 10, Math.PI), hatMat);
-    curl.position.set(side * 0.78, headY + 0.58, 0);
-    curl.rotation.set(0, Math.PI / 2, side * -0.3);
-    g.add(curl);
-  }
-  g.add(nose, scarf, brim, crown, band);
   g.traverse((o) => (o.castShadow = true));
   g.position.set(x, 0, z);
-  g.rotation.y = rotY;
+  g.scale.setScalar(s);
+  g.rotation.y = mesaRnd() * Math.PI * 2;
   scene.add(g);
   backdrop(g);
 }
+const boulderMats = ['#8a7d70', '#9c8b78', '#7a6e64'].map((c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
+function boulder(x: number, z: number, s: number) {
+  const geo = new THREE.DodecahedronGeometry(1, 0);
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (0.8 + mesaRnd() * 0.4), p.getY(i) * 0.7, p.getZ(i) * (0.8 + mesaRnd() * 0.4));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, boulderMats[Math.floor(mesaRnd() * 3)]);
+  m.position.set(x, s * 0.35, z);
+  m.scale.setScalar(s);
+  m.rotation.y = mesaRnd() * 6;
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  backdrop(m);
+}
+for (const [x, z, s] of [
+  [-9, -8, 1.3], [10, -20, 1.6], [-14, -26, 1.8], [8, -5, 1], [-20, -45, 2.2], [22, -40, 2.1],
+  [-28, -70, 2.4], [30, -85, 2.6], [-11, -2, 0.9], [15, -55, 2],
+] as const) juniper(x, z, s);
+for (const [x, z, s] of [
+  [-6.5, -4, 0.7], [7, -12, 0.9], [-12, -18, 1.3], [12, -30, 1.1], [-18, -36, 1.6], [18, -48, 1.4],
+  [-9.5, -9, 0.5], [9, -6, 0.45],
+] as const) boulder(x, z, s);
 
-/** A cartoon Christmas tree: smooth stacked tiers, wrapped in lights, star on top. */
-const treeGreen = toon({ color: '#2f9e5b' });
-const treeDark = toon({ color: '#237a46' });
-function tumbleweedTree(x: number, z: number, scale: number) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 1.2, 10), toon({ color: '#7a4a2a' }));
-  trunk.position.y = 0.6;
-  g.add(trunk);
-  const tiers = [
-    { y: 1.1, r: 3.0, h: 2.6 },
-    { y: 2.6, r: 2.3, h: 2.3 },
-    { y: 3.9, r: 1.6, h: 2.0 },
-  ];
-  tiers.forEach((t, i) => {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 18), i % 2 ? treeDark : treeGreen);
-    cone.position.y = t.y + t.h / 2;
-    g.add(cone);
-  });
-  // Lights spiralling up the outside
-  for (let i = 0; i < 36; i++) {
-    const k = i / 35;
-    const a = k * Math.PI * 7;
-    const y = 1.3 + k * 4.4;
-    const r = 2.8 * (1 - (y - 1.1) / 4.9) + 0.25;
-    bulb(g, Math.cos(a) * r, y, Math.sin(a) * r, 1.8);
+// Sagebrush: lots of little grey-green bushes, one draw call.
+{
+  const n = 420;
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  const sage = new THREE.InstancedMesh(geo, toon({ color: '#8f9e7c' }), n);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+  const tint = new THREE.Color();
+  let i = 0;
+  while (i < n) {
+    const x = (mesaRnd() - 0.5) * 220;
+    const z = 4 - mesaRnd() * 200;
+    // Keep the lane out to the rock clear
+    if (Math.abs(x) < 5 + Math.max(0, -z) * 0.05 && z > -40) continue;
+    const s = 0.25 + mesaRnd() * 0.35;
+    v.set(x, s * 0.4, z);
+    q.setFromAxisAngle(sc.set(0, 1, 0), mesaRnd() * 6);
+    sc.set(s * 1.3, s * 0.8, s * 1.3);
+    m.compose(v, q, sc);
+    sage.setMatrixAt(i, m);
+    sage.setColorAt(i, tint.set('#8f9e7c').offsetHSL(0, 0, (mesaRnd() - 0.5) * 0.12));
+    i++;
   }
-  const star = new THREE.Mesh(starGeometry(0.75, 0.32), new THREE.MeshBasicMaterial({ color: '#ffd23f' }));
-  star.position.y = 6.3;
-  starMeshes.push(star);
-  g.add(star);
-  g.position.set(x, 0, z);
-  g.scale.setScalar(scale);
-  scene.add(g);
-  backdrop(g);
+  sage.castShadow = false;
+  sage.receiveShadow = true;
+  scene.add(sage);
 }
 
-const starMeshes: THREE.Mesh[] = [];
 function starGeometry(outer: number, inner: number) {
   const shape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -656,161 +654,15 @@ function starGeometry(outer: number, inner: number) {
   return geo;
 }
 
-// Luminarias: glowing paper-bag lanterns lining the way out to the rock.
-const bagMat = new THREE.MeshBasicMaterial({ color: '#ffcf7a' });
-const bagTopMat = new THREE.MeshBasicMaterial({ color: '#7a3d1a' });
-const bagGeo = new THREE.BoxGeometry(0.42, 0.55, 0.42);
-const bagTopGeo = new THREE.PlaneGeometry(0.36, 0.36);
-const glowTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,210,120,0.9)');
-  grad.addColorStop(1, 'rgba(255,160,60,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-})();
-const glowMat = new THREE.SpriteMaterial({
-  map: glowTex,
-  transparent: true,
-  opacity: 0.55,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-});
-const glows: THREE.Sprite[] = [];
-function luminaria(x: number, z: number) {
-  const bag = new THREE.Mesh(bagGeo, bagMat);
-  bag.position.set(x, 0.275, z);
-  const top = new THREE.Mesh(bagTopGeo, bagTopMat);
-  top.rotation.x = -Math.PI / 2;
-  top.position.set(x, 0.556, z);
-  const glow = new THREE.Sprite(glowMat);
-  glow.position.set(x, 0.5, z);
-  glow.scale.setScalar(1.15);
-  glows.push(glow);
-  scene.add(bag, top, glow);
-}
-for (let z = 0.5; z > ROCK_Z + 2; z -= 2.2) {
-  luminaria(-3.6, z);
-  luminaria(3.6, z);
-}
-for (let i = 0; i < 10; i++) {
-  const a = (i / 10) * Math.PI * 2;
-  luminaria(Math.cos(a) * 6.5, ROCK_Z + Math.sin(a) * 4);
-}
-
-tumbleweedSnowman(-10.5, -8, 0.6);
-tumbleweedTree(13, -32, 1.6);
-tumbleweedTree(-24, -55, 1.3);
-
-// Stars over the desert
-{
-  const n = 260;
-  const pos = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI - Math.PI;
-    const elev = 0.25 + Math.random() * 1.1;
-    pos[i * 3] = Math.cos(a) * 180 * Math.cos(elev);
-    pos[i * 3 + 1] = Math.sin(elev) * 180;
-    pos[i * 3 + 2] = Math.sin(a) * 180 * Math.cos(elev) - 20;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 1.1, fog: false, sizeAttenuation: true })));
-}
-
-// Light snow, which is about as much as Arizona ever gets
-const SNOW = 700;
-const snowPos = new Float32Array(SNOW * 3);
-const snowSpeed = new Float32Array(SNOW);
-for (let i = 0; i < SNOW; i++) {
-  snowPos[i * 3] = (Math.random() - 0.5) * 50;
-  snowPos[i * 3 + 1] = Math.random() * 22;
-  snowPos[i * 3 + 2] = 6 - Math.random() * 40;
-  snowSpeed[i] = 0.8 + Math.random() * 1.2;
-}
-const snowGeo = new THREE.BufferGeometry();
-snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-const flakeTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 32;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(c);
-})();
-const snow = new THREE.Points(
-  snowGeo,
-  new THREE.PointsMaterial({ map: flakeTex, size: 0.16, transparent: true, depthWrite: false, color: '#ffffff' }),
-);
-scene.add(snow);
-
-function updateFestive(dt: number, t: number) {
-  bulbMats.forEach((m, i) => {
-    const k = 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.2 + i * 1.6));
-    m.color.copy(bulbBase[i]).multiplyScalar(k);
-  });
-  glows.forEach((g, i) => g.scale.setScalar(1.15 + Math.sin(t * 7 + i * 2.3) * 0.08 + Math.sin(t * 13 + i) * 0.04));
-  starMeshes.forEach((s) => (s.rotation.y = t * 0.8));
-  const p = snowGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < SNOW; i++) {
-    let y = p.getY(i) - snowSpeed[i] * dt;
-    if (y < 0) y += 22;
-    p.setY(i, y);
-    p.setX(i, p.getX(i) + Math.sin(t * 0.7 + i) * dt * 0.25);
-  }
-  p.needsUpdate = true;
-}
-
-const cactusMat = toon({ color: '#2fb36d' });
-function cactus(x: number, z: number, s: number) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 2.6, 6, 12), cactusMat);
-  trunk.position.y = 1.6;
-  g.add(trunk);
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.9, 6, 10), cactusMat);
-    arm.position.set(side * 0.65, 1.8 + (side > 0 ? 0.5 : 0), 0);
-    const elbow = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 6, 10), cactusMat);
-    elbow.rotation.z = Math.PI / 2;
-    elbow.position.set(side * 0.38, 1.4 + (side > 0 ? 0.5 : 0), 0);
-    g.add(arm, elbow);
-  }
-  // Every saguaro gets lights; most get a Santa hat too.
-  addLightSpiral(g, 0.4, 0.4, 2.9, 3.2, 14);
-  if (Math.abs(x) + Math.abs(z) < 40) {
-    const hat = santaHat(0.42);
-    hat.position.set(0, 3.15, 0);
-    hat.rotation.z = -0.25;
-    g.add(hat);
-  }
-  g.traverse((o) => (o.castShadow = true));
-  g.position.set(x, 0, z);
-  g.scale.setScalar(s);
-  scene.add(g);
-  backdrop(g);
-}
-cactus(-9, -8, 1.2);
-cactus(10, -20, 1.4);
-cactus(-14, -26, 1.6);
-cactus(7, -4, 0.9);
-cactus(-20, -45, 2);
-cactus(22, -40, 2);
-
-// Puffy clouds that drift across the sky
-const cloudMat = new THREE.MeshBasicMaterial({ color: '#f3c6e4', fog: false, transparent: true, opacity: 0.85 });
+// Puffy white clouds that drift across the sky
+const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false, transparent: true, opacity: 0.9 });
 const clouds: THREE.Group[] = [];
 for (let i = 0; i < 6; i++) {
   const c = new THREE.Group();
   for (let j = 0; j < 4; j++) {
     const puff = new THREE.Mesh(new THREE.SphereGeometry(2.2 + Math.random() * 1.8, 12, 10), cloudMat);
     puff.position.set(j * 2.6 - 4, Math.random() * 1.4, Math.random() * 1.5);
-    puff.scale.y = 0.65;
+    puff.scale.y = 0.6;
     c.add(puff);
   }
   c.position.set(-80 + i * 32, 32 + Math.random() * 18, -110 - Math.random() * 40);
@@ -824,10 +676,10 @@ const rock = new THREE.Group();
 scene.add(rock);
 const rockMat = new THREE.MeshLambertMaterial({ map: tex.rockTexture(), flatShading: true });
 const slabMat = toon({ map: tex.slabTexture() });
-const snowCapMat = toon({ color: '#fbfaff' });
+const dirtCapMat = toon({ map: tex.dirtTopTexture() });
 const shadowBlob = new THREE.Mesh(
   new THREE.CircleGeometry(1, 32),
-  new THREE.MeshBasicMaterial({ color: '#7a2a40', transparent: true, opacity: 0.25, depthWrite: false }),
+  new THREE.MeshBasicMaterial({ color: '#5a4030', transparent: true, opacity: 0.25, depthWrite: false }),
 );
 shadowBlob.rotation.x = -Math.PI / 2;
 shadowBlob.position.set(0, 0.02, ROCK_Z);
@@ -835,7 +687,7 @@ scene.add(shadowBlob);
 
 const shadowBlobs: THREE.Mesh[] = [shadowBlob];
 
-/** One floating rock: a slab with a snow cap over a jagged cone that tapers to the sand. */
+/** One floating rock: a slab with a dirt cap over a jagged cone that tapers to the sand. */
 function oneRock(x: number, top: number, z: number, width: number, depth: number) {
   const slab = new THREE.Mesh(new RoundedBoxGeometry(width, 0.6, depth, 3, 0.18), slabMat);
   slab.position.set(x, top - 0.3, z);
@@ -855,11 +707,11 @@ function oneRock(x: number, top: number, z: number, width: number, depth: number
     }
   }
   cone.geometry.computeVertexNormals();
-  // A layer of snow on top that spills a little over the edges
-  const snow = new THREE.Mesh(new RoundedBoxGeometry(width + 0.1, 0.12, depth + 0.1, 3, 0.05), snowCapMat);
-  snow.position.set(x, top - 0.055, z);
-  snow.receiveShadow = true;
-  rock.add(slab, snow, cone);
+  // A skin of packed dirt on top
+  const cap = new THREE.Mesh(new RoundedBoxGeometry(width + 0.06, 0.12, depth + 0.06, 3, 0.05), dirtCapMat);
+  cap.position.set(x, top - 0.055, z);
+  cap.receiveShadow = true;
+  rock.add(slab, cap, cone);
 }
 
 /** Rebuilds the floating rocks so each flat top fits its part of the level. */
@@ -1065,41 +917,40 @@ function boxGeo(w: number, h: number, d: number) {
   return g;
 }
 
-const giftMaps = tex.giftTextures();
-const ribbonMats = tex.RIBBON_COLORS.map((c) => {
-  const m = toon({ color: c });
-  m.userData.shared = true;
-  return m;
-});
-const bowGeo = new THREE.TorusGeometry(0.13, 0.05, 8, 16);
-const knotGeo = new THREE.SphereGeometry(0.07, 10, 8);
 
 const blockMaps = {
-  crate: tex.crateTexture(),
-  stone: tex.stoneTexture(),
-  glass: tex.glassTexture(),
-  tnt: tex.tntTexture(),
-  plank: tex.plankTexture(),
-  barrelSide: tex.barrelSideTexture(),
-  barrelTop: tex.barrelTopTexture(),
-  pillar: tex.pillarTexture(),
+  crate: tex.woodCrateTexture(),
+  stone: tex.adobeTexture(),
+  glass: tex.windowTexture(),
+  tnt: tex.dynamiteTexture(),
+  plank: tex.boardTexture(),
+  barrelSide: tex.drumSideTexture(),
+  barrelTop: tex.drumTopTexture(),
+  pillar: tex.postTexture(),
+  brick: tex.brickTexture(),
+  tin: tex.tinTexture(),
+  gableEnd: tex.gableTexture(),
   logEnd: tex.logEndTexture(),
   bark: tex.barkTexture(),
   concrete: tex.concreteTexture(),
   weight: tex.weightTexture(),
-  ice: tex.iceTexture(),
+  ice: tex.steelPlateTexture(),
 };
 const weightRing = toon({ color: '#3a3f4b' });
 weightRing.userData.shared = true;
 const ringGeo = new THREE.TorusGeometry(0.17, 0.05, 8, 18);
-const pillarCap = toon({ color: '#ffc21a' });
+const pillarCap = toon({ color: '#6e5032' });
 pillarCap.userData.shared = true;
-const snowMat = toon({ color: '#f4fbff' });
-snowMat.userData.shared = true;
-const roofSnow = toon({ color: '#fff7f2' });
-roofSnow.userData.shared = true;
-const roofGinger = toon({ map: tex.gingerTexture() });
-roofGinger.userData.shared = true;
+// A tumbleweed: a loose ball of dry twigs
+const weedMat = toon({ color: '#a8875a' });
+weedMat.userData.shared = true;
+const weedTwigMat = toon({ color: '#7a5f3c' });
+weedTwigMat.userData.shared = true;
+const twigGeo = new THREE.TorusGeometry(1, 0.06, 4, 10);
+const roofTin = toon({ map: blockMaps.tin });
+roofTin.userData.shared = true;
+const roofEnds = toon({ map: blockMaps.gableEnd });
+roofEnds.userData.shared = true;
 
 // Building kit materials are shared: a skyscraper is a lot of pieces.
 function sharedToon(params: THREE.MeshToonMaterialParameters) {
@@ -1116,49 +967,6 @@ const kitMats = {
   tile: sharedToon({ map: tex.tileTexture() }),
   gable: sharedToon({ map: tex.tileTexture(), color: '#e8a58c' }),
 };
-const kitBulbGeo = new THREE.SphereGeometry(0.06, 8, 6);
-const kitBulbMats = ['#ff4d4d', '#ffd23f', '#3ddc84', '#4da6ff'].map((c) =>
-  sharedToon({ color: c, emissive: new THREE.Color(c), emissiveIntensity: 0.9 }),
-);
-const wreathMat = sharedToon({ color: '#1f9d55' });
-const bowMat = sharedToon({ color: '#e5383b' });
-const goldMat = sharedToon({ color: '#ffc21a', emissive: new THREE.Color('#ffb300'), emissiveIntensity: 0.5 });
-
-/** A string of Christmas lights from (x0,y,z) to (x1,y,z), added to a block mesh. */
-export function addLights(mesh: THREE.Object3D, x0: number, x1: number, y: number, z: number) {
-  const n = Math.max(3, Math.round((x1 - x0) / 0.22));
-  for (let i = 0; i <= n; i++) {
-    const b = new THREE.Mesh(kitBulbGeo, kitBulbMats[i % kitBulbMats.length]);
-    b.position.set(x0 + ((x1 - x0) * i) / n, y - (i % 2) * 0.03, z);
-    mesh.add(b);
-  }
-}
-
-/** A wreath with a red bow, hung on the face of a wall panel. */
-export function addWreath(mesh: THREE.Object3D, z: number) {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, 8, 18), wreathMat);
-  ring.position.set(0, 0.15, z);
-  mesh.add(ring);
-  const bow = new THREE.Mesh(knotGeo, bowMat);
-  bow.position.set(0, -0.05, z + 0.05);
-  bow.scale.set(1.6, 1, 1);
-  mesh.add(bow);
-}
-
-/** A gold star on top of a spire. */
-export function addStarTopper(mesh: THREE.Object3D, y: number) {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? 0.13 : 0.3;
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  const star = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false }), goldMat);
-  star.position.set(0, y + 0.25, -0.04);
-  mesh.add(star);
-}
-
 /** A wedge: triangle front of width w and height h, d deep, centred on the origin. */
 export function roofPoints(w: number, h: number, d: number) {
   const pts: number[] = [];
@@ -1176,7 +984,13 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     const side = toon({ map: blockMaps.pillar });
     mesh = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 18), [side, pillarCap, pillarCap]);
   } else if (kind === 'snowball') {
-    mesh = new THREE.Mesh(new THREE.SphereGeometry(w / 2, 20, 14), snowMat);
+    mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(w / 2, 1), weedMat);
+    for (let i = 0; i < 4; i++) {
+      const t = new THREE.Mesh(twigGeo, weedTwigMat);
+      t.scale.setScalar(w * 0.47);
+      t.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      mesh.add(t);
+    }
   } else if (kind === 'house' || kind === 'office' || kind === 'tower' || kind === 'wallpanel' || kind === 'steel') {
     mesh = new THREE.Mesh(boxGeo(w, h, d), kitMats[kind]);
   } else if (kind === 'roof' || kind === 'shingle') {
@@ -1187,8 +1001,8 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
     geo.translate(0, 0, -d / 2);
-    // Group 0 is the two triangle ends (gingerbread), group 1 the slopes (snow).
-    mesh = kind === 'roof' ? new THREE.Mesh(geo, [roofGinger, roofSnow]) : new THREE.Mesh(geo, [kitMats.gable, kitMats.tile]);
+    // Group 0 is the two triangle ends (boards), group 1 the slopes (tin).
+    mesh = kind === 'roof' ? new THREE.Mesh(geo, [roofEnds, roofTin]) : new THREE.Mesh(geo, [kitMats.gable, kitMats.tile]);
   } else if (kind === 'log') {
     // Lies on its side, running front to back, so it rolls left and right once it's loose.
     const geo = new THREE.CylinderGeometry(w / 2, w / 2, d, 18);
@@ -1205,30 +1019,20 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     ring.position.y = h / 2 + 0.1;
     mesh.add(ring);
   } else if (kind === 'ice') {
-    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.ice, transparent: true, opacity: 0.85 }));
+    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: blockMaps.ice }));
   } else if (kind === 'glass') {
     mesh = new THREE.Mesh(
       boxGeo(w, h, d),
-      toon({ map: blockMaps.glass, transparent: true, opacity: 0.7, color: '#d9f6ff' }),
+      toon({ map: blockMaps.glass, transparent: true, opacity: 0.8 }),
     );
   } else {
     const map = blockMaps[kind as keyof typeof blockMaps];
-    if (kind === 'crate' || kind === 'tall') {
-      // A present: random wrap, matching bow on top
-      const i = Math.floor(Math.random() * giftMaps.length);
-      mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: giftMaps[i] }));
-      mesh.userData.color = tex.PAPER_COLORS[i];
-      for (const side of [-1, 1]) {
-        const loop = new THREE.Mesh(bowGeo, ribbonMats[i]);
-        loop.position.set(side * 0.12, h / 2 + 0.08, 0);
-        loop.rotation.set(0, Math.PI / 2, side * 0.6);
-        loop.scale.set(1, 1, 0.6);
-        mesh.add(loop);
-      }
-      const knot = new THREE.Mesh(knotGeo, ribbonMats[i]);
-      knot.position.y = h / 2 + 0.04;
-      mesh.add(knot);
-    } else if (kind === 'plank') {
+    if (kind === 'tall') {
+      // A section of brick wall standing on end: one course of texture per metre or so
+      const m = blockMaps.brick.clone();
+      m.wrapS = m.wrapT = THREE.RepeatWrapping;
+      m.repeat.set(1, Math.max(1, Math.round(h / 1.2)));
+      mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: m }));    } else if (kind === 'plank') {
       const m = map.clone();
       m.wrapS = m.wrapT = THREE.RepeatWrapping;
       m.repeat.set(Math.max(1, Math.round(w)), 1);
@@ -1238,7 +1042,7 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
     }
   }
   mesh.userData.size = [w, h, d];
-  mesh.castShadow = kind !== 'glass' && kind !== 'ice';
+  mesh.castShadow = kind !== 'glass';
   mesh.receiveShadow = true;
   scene.add(mesh);
   return mesh;
@@ -1282,7 +1086,7 @@ export function disposeMesh(mesh: THREE.Object3D) {
       // Shared materials (ribbons, ornaments) stay; per-block ones go.
       if (mat.userData.shared) continue;
       const map = (mat as THREE.MeshToonMaterial).map;
-      if (map && !(Object.values(blockMaps) as THREE.Texture[]).includes(map) && !giftMaps.includes(map as THREE.CanvasTexture))
+      if (map && !(Object.values(blockMaps) as THREE.Texture[]).includes(map))
         map.dispose();
       mat.dispose();
     }
@@ -1586,8 +1390,6 @@ export function updateEffects(dt: number, t: number) {
     c.position.x += dt * (1 + i * 0.3);
     if (c.position.x > 110) c.position.x = -110;
   });
-  sun.position.y = 14 + Math.sin(t * 0.2) * 0.5;
-  updateFestive(dt, t);
 }
 
 export function clearEffects() {

@@ -23,9 +23,6 @@ import {
   makeBlockMesh,
   makeChunkMesh,
   roofPoints,
-  addLights,
-  addWreath,
-  addStarTopper,
   pick,
   poseGun,
   gunMuzzle,
@@ -122,8 +119,8 @@ interface Props {
   friction: number;
   restitution: number;
 }
-// Grippy: wrapped gifts and adobe grab each other, so a stack holds together and
-// topples as a piece instead of sliding apart. Only ice is slippery.
+// Grippy: wood, brick and adobe grab each other, so a stack holds together and
+// topples as a piece instead of sliding apart. Only sheet steel is slippery.
 const PROPS: Record<BlockKind, Props> = {
   crate: { density: 1, friction: 0.9, restitution: 0.03 },
   plank: { density: 0.8, friction: 0.9, restitution: 0.02 },
@@ -153,15 +150,15 @@ const PROPS: Record<BlockKind, Props> = {
 };
 // What each kind of block sounds like when something smacks it.
 const HIT_MAT: Record<BlockKind, HitMaterial> = {
-  crate: 'gift',
+  crate: 'wood',
   plank: 'wood',
   stone: 'adobe',
   glass: 'glass',
   barrel: 'barrel',
   tnt: 'tnt',
-  pillar: 'stone',
-  snowball: 'snow',
-  roof: 'cookie',
+  pillar: 'wood',
+  snowball: 'brush',
+  roof: 'metal',
   house: 'house',
   office: 'concrete',
   tower: 'metal',
@@ -169,10 +166,10 @@ const HIT_MAT: Record<BlockKind, HitMaterial> = {
   steel: 'metal',
   shingle: 'tile',
   weight: 'metal',
-  ice: 'glass',
+  ice: 'metal',
   log: 'wood',
   beam: 'concrete',
-  tall: 'gift',
+  tall: 'adobe',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -433,7 +430,7 @@ function v3(b: RAPIER.RigidBody) {
 function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h: number, d: number) {
   const p = PROPS[kind];
   const body = world.createRigidBody(
-    // Snowballs get rolling drag, or one nudged on top of a stack would roll off by itself.
+    // Tumbleweeds get rolling drag, or one nudged on top of a stack would roll off by itself.
     RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setSleeping(true).setAngularDamping(kind === 'snowball' ? 2.5 : 0.3),
   );
   const shape =
@@ -468,30 +465,23 @@ const GAP = 0.006;
 /** A house: one big walled block with a tile roof, a wreath and lights. */
 function buildHouse(o: Top, cx: number, W: number, D: number) {
   const H = 1.4;
-  const body = addBlock('house', cx, o.y + H / 2 + GAP, o.z, W, H, D);
-  addWreath(body.mesh, D / 2 + 0.03);
-  // Hang it on the front door
-  body.mesh.children.forEach((c) => c.position.set(c.position.x + W * 0.23, c.position.y - 0.2, c.position.z));
+  addBlock('house', cx, o.y + H / 2 + GAP, o.z, W, H, D);
   const rw = W + 0.3;
   const rh = 0.85;
   const rd = D + 0.3;
-  const roof = addBlock('shingle', cx, o.y + H + GAP * 2 + rh / 2, o.z, rw, rh, rd);
-  addLights(roof.mesh, -rw / 2 + 0.1, rw / 2 - 0.1, -rh / 2 + 0.02, rd / 2 + 0.04);
+  addBlock('shingle', cx, o.y + H + GAP * 2 + rh / 2, o.z, rw, rh, rd);
 }
 
 /** Office and skyscraper: each floor is two halves, side by side. The skyscraper has a star on top. */
 function buildHighRise(o: Top, cx: number, W: number, D: number, floors: number, tower: boolean) {
   const fh = tower ? 0.95 : 1.0;
   let y = o.y;
-  let topFloor: Block[] = [];
   for (let f = 0; f < floors; f++) {
-    topFloor = [-1, 1].map((s) => addBlock(tower ? 'tower' : 'office', cx + (s * W) / 4, y + fh / 2 + GAP, o.z, W / 2 - GAP, fh, D));
+    for (const s of [-1, 1]) addBlock(tower ? 'tower' : 'office', cx + (s * W) / 4, y + fh / 2 + GAP, o.z, W / 2 - GAP, fh, D);
     y += fh + GAP * 2;
   }
   if (tower) {
-    for (const half of topFloor) addLights(half.mesh, -W / 4 + 0.03, W / 4 - 0.03, fh / 2 - 0.02, D / 2 + 0.04);
-    const spire = addBlock('steel', cx, y + 0.4 + GAP, o.z, 0.32, 0.8, 0.32);
-    addStarTopper(spire.mesh, 0.4);
+    addBlock('steel', cx, y + 0.4 + GAP, o.z, 0.32, 0.8, 0.32);
   } else {
     for (const x of [-W / 4, W / 4]) addBlock('crate', cx + x, y + 0.3 + GAP, o.z, 0.6, 0.6, 0.6);
   }
@@ -601,7 +591,7 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
         const h = floors[top] + rowH[top] - floor - 0.02;
         for (let k = 0; k < depth; k++) addBlock('pillar', colX(c), floor + h / 2 + 0.005, rowZ(k), PILLAR_D, h, PILLAR_D);
       } else if (ch === 'H') {
-        // A tall gift on end, as high as the '|' stacked above it: wide, thin front to
+        // A brick wall section on end, as high as the '|' stacked above it: wide, thin front to
         // back, so a hit tips it over backward into whatever stands behind.
         let top = r;
         while (top - 1 >= 0 && rows[top - 1][c] === '|') top--;
@@ -1719,16 +1709,16 @@ function keepAsRubble(body: RAPIER.RigidBody, mesh: THREE.Mesh) {
 }
 
 const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolean; clear?: boolean; flat?: boolean }>> = {
-  crate: { colors: ['#c89a5b'] },
+  crate: { colors: ['#a8875f', '#7d6142'] },
   stone: { rocky: true },
-  pillar: { rocky: true, colors: ['#f5ecd7', '#ffc21a'] },
+  pillar: { colors: ['#8f6d47', '#6e5032'] },
   glass: { clear: true, flat: true },
-  ice: { clear: true, flat: true },
-  snowball: { rocky: true },
+  ice: { flat: true, colors: ['#aab3bb'] },
+  snowball: { colors: ['#a8875a', '#7a5f3c'] },
   plank: { flat: true },
-  roof: { colors: ['#9c5a2e', '#fff7f2'] },
+  roof: { colors: ['#a9b0b6', '#9b7b55'] },
   log: { colors: ['#8a5a2b', '#e8b878'] },
-  tall: { colors: ['#c89a5b'] },
+  tall: { rocky: true, colors: ['#a4472f', '#9a3f2a', '#b8ab98'] },
   beam: { rocky: true, colors: ['#b9b4ab', '#8f8a82'] },
   house: { colors: ['#f3e6cf', '#c1502e'] },
   office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
@@ -3303,7 +3293,7 @@ function step(dt: number, realDt = dt) {
         saveData.coins += ONE_SHOT_BONUS;
         callout('ONE SHOT CLEAR!', `+${ONE_SHOT_BONUS}`, null);
         updateHud();
-      } else toast('SLEIGHED IT!');
+      } else toast('NAILED IT!');
     }
     if (winTimer >= 0) {
       winTimer -= dt;
@@ -3613,7 +3603,7 @@ void boot();
       const hx = (box.max.x - box.min.x) * 0.3;
       const hz = (box.max.z - box.min.z) * 0.3;
       let best = Infinity;
-      for (const [dx, dz] of [[0, 0], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) {
+      for (const [dx, dz] of [[0, 0], [0, hz], [0, -hz], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) {
         const ray = new RAPIER.Ray({ x: c.x + dx, y: box.min.y + 0.02, z: c.z + dz }, { x: 0, y: -1, z: 0 });
         const hit = world.castRay(ray, 3, true, undefined, undefined, undefined, b.body);
         if (hit) best = Math.min(best, hit.timeOfImpact - 0.02);
