@@ -2390,6 +2390,12 @@ const bdcMarks = [...document.querySelectorAll<SVGGElement>('#scope .bdc')];
 const reticleEl = document.querySelector<SVGSVGElement>('#scope .scope-reticle')!;
 /** Slide each holdover bar to where the round really lands at its distance, for this zoom. */
 function placeHoldovers() {
+  // The glass and crosshair sit on the middle of the game view, where the scope looks.
+  const v = viewSize();
+  const sr = scopeEl.getBoundingClientRect();
+  scopeEl.style.setProperty('--scope-cx', `${(v.left + v.w / 2 - sr.left).toFixed(1)}px`);
+  scopeEl.style.setProperty('--scope-cy', `${(v.top + v.h / 2 - sr.top).toFixed(1)}px`);
+  scopeEl.style.setProperty('--scope-d', `${(Math.min(v.w, v.h) * 0.92).toFixed(1)}px`);
   const px = reticleEl.getBoundingClientRect().height;
   if (!px) return;
   const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);

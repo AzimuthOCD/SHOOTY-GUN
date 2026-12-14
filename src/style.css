@@ -1010,10 +1010,12 @@ html.mq-w600 .booster .b-count .coin {
 .scope-ring,
 .scope-reticle {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 92vmin;
-  height: 92vmin;
+  /* Centered on the game view itself (set from main.ts), which from the home screen
+     runs a little taller than the window. */
+  left: var(--scope-cx, 50%);
+  top: var(--scope-cy, 50%);
+  width: var(--scope-d, 92vmin);
+  height: var(--scope-d, 92vmin);
   translate: -50% -50%;
 }
 .scope-ring {

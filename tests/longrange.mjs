@@ -38,5 +38,20 @@ export default async function run() {
   }
   t.check(g.errors.length === 0, `no page errors ${g.errors.join('; ')}`);
   await g.close();
+
+  // From the iPhone home screen the game view runs taller than the window: the crosshair
+  // must still sit on the middle of the view, where the scope looks.
+  const h = await startGame({ device: null, context: { viewport: { width: 390, height: 800 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true, standalone: true } });
+  await h.call('level', LONG_LEVEL);
+  await h.advance(0.8);
+  await h.call('scope', true, 12);
+  await h.advance(0.5);
+  const off = await h.page.evaluate(() => {
+    const c = document.querySelector('canvas').getBoundingClientRect();
+    const r = document.querySelector('#scope .scope-reticle').getBoundingClientRect();
+    return [r.left + r.width / 2 - (c.left + c.width / 2), r.top + r.height / 2 - (c.top + c.height / 2)];
+  });
+  t.check(Math.abs(off[0]) < 1 && Math.abs(off[1]) < 1, `home screen iPhone: crosshair on the middle of the view (off by ${off.map((n) => n.toFixed(1)).join(', ')} px)`);
+  await h.close();
   return t.done();
 }

@@ -4,11 +4,15 @@
 import { preview } from 'vite';
 import { chromium, devices } from 'playwright';
 
-export async function startGame({ device = 'iPad Pro 11 landscape', save } = {}) {
+export async function startGame({ device = 'iPad Pro 11 landscape', save, context } = {}) {
   const server = await preview({ preview: { port: 0, strictPort: false }, logLevel: 'silent' });
   const url = server.resolvedUrls.local[0];
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-  const ctx = await browser.newContext({ ...devices[device], deviceScaleFactor: 1 });
+  const { defaultBrowserType, ...dev } = devices[device] ?? {};
+  const { standalone, ...opts } = context ?? {};
+  const ctx = await browser.newContext({ ...dev, deviceScaleFactor: 1, ...opts });
+  // Run as if opened from the home screen, where iOS reports a window shorter than the screen.
+  if (standalone) await ctx.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
   if (save) await ctx.addInitScript((s) => localStorage.setItem('shooty-gun-save-v1', JSON.stringify(s)), save);
   const page = await ctx.newPage();
   const errors = [];
