@@ -25,6 +25,8 @@ export function fitUi() {
   root.style.setProperty('--ui-s', String(1 / z));
   const W = w * z;
   const H = h * z;
+  // Short and wide: a landscape iPad with Safari's toolbars showing.
+  root.classList.toggle('mq-h800', H <= 800 && W > H);
   root.classList.toggle('mq-h640', H <= 640);
   root.classList.toggle('mq-h500', H <= 500);
   root.classList.toggle('mq-w600', W <= 600);

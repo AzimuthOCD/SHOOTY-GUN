@@ -2887,9 +2887,14 @@ function resume() {
 
 function onButton(id: string, fn: () => void) {
   $(id).addEventListener('click', () => {
-    unlockAudio();
-    sfx.click();
+    // The button's job comes first: a sound that fails on some iPad never blocks it.
     fn();
+    try {
+      unlockAudio();
+      sfx.click();
+    } catch {
+      // No sound this time.
+    }
   });
 }
 
