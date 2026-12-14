@@ -6,13 +6,13 @@ import { startGame, suite } from './harness.mjs';
 const k = (kind, i = 0, extra = {}) => ({ kind, i, ...extra });
 // Level numbers are 1-based, as in shootyGun.level().
 const PUZZLES = [
-  { name: 'LINTEL', level: 6, shots: [k('pillar', 0, { dy: -1, wait: 3 })] },
+  { name: 'DOMINOES', level: 6, shots: [] },
   { name: 'POWDER KEG', level: 9, shots: [k('glass', 0, { sort: 'y', wait: 3 }), k('tnt', 0, { wait: 3 })] },
   { name: 'HEAVY TOP', level: 13, shots: [k('glass'), k('glass'), k('glass')] },
   { name: 'TNT CORE', level: 17, shots: [k('tnt', 0, { wait: 3 })] },
   { name: 'DEAD WEIGHT', level: 21, shots: [k('glass'), k('glass')] },
   { name: 'ICE SHELF', level: 25, shots: [k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y', wait: 3 })] },
-  { name: 'BALANCE', level: 30, shots: [k('beam', 0, { dx: 3.2, wait: 3 })] },
+  { name: 'TIMBER', level: 30, shots: [k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y' }), k('glass', 0, { sort: 'y', wait: 3 })] },
   { name: 'LOG ROLL', level: 34, shots: [k('glass', 0, { sort: 'y' }), k('glass', 1, { sort: 'y', wait: 3 })] },
   { name: 'LOAD BEARING', level: 40, shots: [k('glass', 0, { sort: 'y', wait: 3 })] },
   { name: 'COUNTING HOUSE', level: 45, shots: [k('glass', 0, { sort: 'y', wait: 3 }), k('glass', 0, { sort: 'y', wait: 3 })] },
@@ -36,7 +36,7 @@ export default async function run() {
       await g.advance(sh.wait ?? 2.2);
     }
     // Then clean up what's left, lowest first, with the rounds still in hand.
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       const s = await g.state();
       if (s.phase !== 'playing' || s.ammo <= 0) break;
       const ts = s.blocks.filter((q) => q.kind !== 'weight').sort((a, b) => a.y - b.y || b.z - a.z);

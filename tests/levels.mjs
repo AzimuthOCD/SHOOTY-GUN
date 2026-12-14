@@ -3,7 +3,7 @@
 import { startGame, suite } from './harness.mjs';
 
 const MIN = 20;
-const SAMPLE = [1, 2, 3, 5, 7, 8, 10, 12, 15, 22, 23, 29, 31, 33, 39, 42, 64, 65, 66, 72, 84, 126, 148, 166, 441, 442, 444, 445, 601];
+const SAMPLE = [1, 2, 3, 5, 7, 8, 10, 12, 13, 15, 16, 22, 23, 29, 31, 33, 39, 42, 47, 50, 54, 64, 65, 66, 72, 84, 126, 148, 166, 441, 442, 444, 445, 601];
 
 export default async function run() {
   const t = suite('levels');
@@ -53,7 +53,7 @@ export default async function run() {
     const p = await startGame({ device });
     const bad = await p.page.evaluate(() => {
       const out = [];
-      for (const n of [8, 39, 46, 55, 120, 127, 199, 343, 415, 448]) {
+      for (const n of [3, 8, 13, 39, 46, 55, 120, 127, 199, 343, 415, 448]) {
         const g = window.shootyGun;
         g.level(n);
         g.advance(3);

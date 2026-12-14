@@ -9,8 +9,9 @@ export default async function run() {
   const { page } = g;
   const text = (id) => page.textContent(id);
 
-  // LINTEL (level 6): knock out a pillar and the beam and everything on it comes down.
-  await g.call('level', 6);
+  // A load on a lintel: knock out a pillar and everything on it comes down.
+  const LINTEL = { name: 'LINTEL', ammo: 5, depth: 1, rows: ['CCSCC', 'CSCSC', 'CCSCC', 'CSCSC', '#####', '|...|', '|...|', 'P...P'] };
+  await g.call('custom', LINTEL);
   await g.advance(2.5);
   const pillar = (await g.state()).blocks.filter((b) => b.kind === 'pillar').sort((a, b) => a.x - b.x)[0];
   await g.call('shootAt', pillar.x, pillar.y - 1, pillar.z + 0.45);
@@ -36,7 +37,7 @@ export default async function run() {
   t.check((await g.call('killCam')) <= 0, 'kill cam ends on its own');
 
   // Tapping skips it.
-  await g.call('level', 6);
+  await g.call('custom', LINTEL);
   await g.advance(2.5);
   const full = (await g.state()).ammo;
   await g.call('shootAt', pillar.x, pillar.y - 1, pillar.z + 0.45);

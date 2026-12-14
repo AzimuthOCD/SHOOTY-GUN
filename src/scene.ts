@@ -15,7 +15,9 @@ export type BlockKind = 'crate' | 'stone' | 'glass' | 'barrel' | 'tnt' | 'plank'
   // Building kit
   | 'house' | 'office' | 'tower' | 'wallpanel' | 'steel' | 'shingle'
   // Puzzle pieces: a one-ton iron weight, slippery ice, a rolling log, a heavy concrete beam
-  | 'weight' | 'ice' | 'log' | 'beam';
+  | 'weight' | 'ice' | 'log' | 'beam'
+  // A tall gift standing on end: wide, thin front to back, easy to tip over
+  | 'tall';
 
 export const BLOCK_COLORS: Record<BlockKind, string> = {
   crate: '#d62839',
@@ -37,6 +39,7 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   ice: '#bfeeff',
   log: '#8a5a2b',
   beam: '#b9b4ab',
+  tall: '#1fbf63',
 };
 
 // Festive colours for the win confetti
@@ -1209,8 +1212,8 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number):
       toon({ map: blockMaps.glass, transparent: true, opacity: 0.7, color: '#d9f6ff' }),
     );
   } else {
-    const map = blockMaps[kind];
-    if (kind === 'crate') {
+    const map = blockMaps[kind as keyof typeof blockMaps];
+    if (kind === 'crate' || kind === 'tall') {
       // A present: random wrap, matching bow on top
       const i = Math.floor(Math.random() * giftMaps.length);
       mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: giftMaps[i] }));

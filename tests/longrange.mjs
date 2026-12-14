@@ -2,18 +2,33 @@
 // and nothing on the rocks blocks the line of sight to any long-range target.
 import { startGame, suite } from './harness.mjs';
 
-const LONG_LEVEL = 53;
+// Steel is out of the regular levels; the range itself still works, so test it on its own.
+const LONG_WALK = {
+  stage: 'THE LONG WALK',
+  ammo: 20,
+  depth: 1,
+  rows: [],
+  platforms: [
+    { x: -4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
+    { x: -10, yards: 100, steel: [{ type: 'ipsc', x: 0 }] },
+    { x: 10, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
+    { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
+    { x: 7, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
+    { x: -4, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
+    { x: 1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
+  ],
+};
 
 export default async function run() {
   const t = suite('longrange');
   const g = await startGame();
-  await g.call('level', LONG_LEVEL);
+  await g.call('custom', LONG_WALK);
   await g.advance(0.8);
   await g.call('setWind', 0);
   await g.call('scope', true, 24);
   await g.advance(0.5);
   const far = (await g.state()).steel.filter((s) => s.far);
-  t.check(far.length > 0, `level ${LONG_LEVEL} has long-range steel`);
+  t.check(far.length > 0, 'the long walk has long-range steel');
   for (const st of far) {
     const yd = Math.hypot(st.x, st.z - 3.3) / 0.9144;
     const hold = Math.round(yd / 100) * 100;
@@ -29,20 +44,17 @@ export default async function run() {
   }
   await g.call('scope', false);
 
-  // Line of sight on every level with long-range steel.
-  for (let n = 1; n <= 70; n++) {
-    await g.call('level', n);
-    await g.advance(0.5);
-    const los = await g.call('losCheck');
-    for (const q of los) t.check(q.ok, `level ${n}: ${q.yd} yd target at x ${q.x} in clear view${q.ok ? '' : `, blocked at ${q.blockedAt}`}`);
-  }
+  // Line of sight to every long-range target.
+  await g.call('custom', LONG_WALK);
+  await g.advance(0.5);
+  for (const q of await g.call('losCheck')) t.check(q.ok, `${q.yd} yd target at x ${q.x} in clear view${q.ok ? '' : `, blocked at ${q.blockedAt}`}`);
   t.check(g.errors.length === 0, `no page errors ${g.errors.join('; ')}`);
   await g.close();
 
   // From the iPhone home screen the game view runs taller than the window: the crosshair
   // must still sit on the middle of the view, where the scope looks.
   const h = await startGame({ device: null, context: { viewport: { width: 390, height: 800 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true, standalone: true } });
-  await h.call('level', LONG_LEVEL);
+  await h.call('custom', LONG_WALK);
   await h.advance(0.8);
   await h.call('scope', true, 12);
   await h.advance(0.5);

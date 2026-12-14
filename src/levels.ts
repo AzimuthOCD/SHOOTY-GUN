@@ -6,6 +6,8 @@
 //   O snowball (rolls, poofs when hit)
 //   ^ gingerbread roof (a snowy wedge across the full depth)
 //   P pillar: a tall column that runs up through every | stacked above it
+//   H tall gift: a big present standing on end, as tall as the | stacked above it. Wide
+//     and thin front to back, so a hit tips it over backward into the next one.
 //   W one-ton iron weight: shotproof, crushes whatever it falls on, doesn't count as a target
 //   I ice: never breaks from a shot, just skates away; whatever sits on it slides too
 //   L log: lies front to back, rolls once it's loose
@@ -87,230 +89,57 @@ export interface LevelDef {
   star?: true | 'texas' | 'polish' | 'propeller';
 }
 
-// Faux USPSA / 3-gun stages: steel on rocks, Christmas in the desert.
-const STAGES: LevelDef[] = [
-  {
-    stage: 'JINGLE STEEL',
-    ammo: 18,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 0, z: 2, y: 0.6, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: 4.6, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 7, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'DUELING REINDEER',
-    ammo: 28,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 3.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 8.8, z: 4, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'TRIPLE STAR RODEO',
-    ammo: 22,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -3.7, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: 3.7, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: 0, z: 9, y: 4.2, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'THREE-GUN CHRISTMAS',
-    ammo: 34,
-    depth: 2,
-    rows: [],
-    platforms: [
-      { x: -4.4, w: 3.3, rows: ['.C.', 'CTC', 'CCC'] },
-      { x: 0, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 4.4, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: 3, z: 7, y: 2.4, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'polish' }] },
-      { x: 7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'LONG RANGE SANTA',
-    ammo: 20,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
-      { x: 2.5, w: 3.6, d: 1.6, steel: [{ type: 'ipsc', x: -0.9 }, { type: 'ipsc', x: 0.9 }] },
-      { x: -9, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 8, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'EL PRESIDENTE NAVIDAD',
-    ammo: 12,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 0, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 3.8, w: 2.2, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -6, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'TREE LOT SHOWDOWN',
-    ammo: 40,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -3.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 3.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 0, z: -1, w: 2.2, d: 1.4, steel: [{ type: 'spinner', x: 0 }] },
-      { x: -2.2, z: 6, y: 1.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 2.2, z: 6, y: 1.8, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'PLATE RACK PARTY',
-    ammo: 34,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -2.4, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: 2.4, z: 4, y: 1.4, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: -1, z: 8, y: 2.9, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: -6, z: 4, y: 1, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'STAR SPANGLED SLEIGH',
-    ammo: 42,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -4.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: 0, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 4.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'propeller' }] },
-      { x: 0, z: 10, y: 5.6, w: 3.3, d: 1.6, steel: [{ type: 'star', x: 0, kind: 'polish' }] },
-    ],
-  },
-  {
-    stage: 'CANYON CROSSING',
-    ammo: 28,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 3.4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 3, z: 6, y: 2.2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: -9, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 8, yards: 450, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-    bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
-  },
-  {
-    stage: "SANTA'S SUPER SQUAD",
-    ammo: 48,
-    depth: 2,
-    rows: [],
-    platforms: [
-      { x: -4.6, w: 3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 0, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: 4.6, w: 3.3, rows: ['.T.', 'CGC', 'CCC'] },
-      { x: -2.6, z: 6, y: 2, w: 3.8, d: 1.4, steel: [{ type: 'rack', x: 0 }] },
-      { x: 3, z: 7, y: 2.6, w: 3, d: 1.6, steel: [{ type: 'star', x: 0 }] },
-      { x: -3, z: 12, y: 4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: -8, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 6, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },  {
-    stage: 'THE LONG WALK',
-    tip: 'Real drop now. Scope in, read the sign, and hold on the BDC bar for that distance.',
-    ammo: 20,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -4, w: 3.4, d: 1.6, steel: [{ type: 'ipsc', x: -0.8 }, { type: 'ipsc', x: 0.8 }] },
-      { x: -10, yards: 100, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 10, yards: 200, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -7, yards: 300, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 7, yards: 400, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: -4, yards: 500, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 1, yards: 600, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-  {
-    stage: 'SPINNER SALOON',
-    tip: 'Spinners only count when they go over the top. Hit the big paddle low and keep hitting it before it swings back.',
-    ammo: 24,
-    depth: 1,
-    rows: [],
-    platforms: [
-      { x: -4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 0, w: 2.4, d: 1.6, steel: [{ type: 'ipsc', x: 0 }] },
-      { x: 4.4, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: -2.2, z: 6, y: 2, w: 2.4, d: 1.6, steel: [{ type: 'spinner', x: 0 }] },
-      { x: 2.6, z: 7, y: 2.6, w: 3.3, d: 1.6, steel: [{ type: 'tree', x: 0 }] },
-      { x: 7, yards: 250, steel: [{ type: 'ipsc', x: 0 }] },
-    ],
-  },
-];
-
 // Puzzle levels: each one has a right way in, and the ammo to match. Every one is built
 // around a weak point: find the leg, the layer or the charge that holds it all up.
 const PUZZLES: LevelDef[] = [
-  { name: 'LINTEL', tip: 'Concrete is heavy. Take out what holds it up and let it fall.', ammo: 5, par: 2, depth: 1, rows: ['CCSCC', 'CSCSC', 'CCSCC', 'CSCSC', '#####', '|...|', '|...|', 'P...P'] },
-  { name: 'POWDER KEG', tip: 'Drop the TNT.', ammo: 7, par: 4, depth: 1, rows: ['CCCCC', 'CCTCC', 'CSGSC', 'CSGSC', 'SSGSS'] },
+  { name: 'DOMINOES', tip: 'Tip the front one and watch.', ammo: 6, par: 4, depth: 5, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H'] },
+  { name: 'POWDER KEG', tip: 'Drop the TNT.', ammo: 10, par: 6, depth: 1, rows: ['CCCCC', 'CCTCC', 'CSGSC', 'CSGSC', 'SSGSS'] },
   { name: 'HEAVY TOP', tip: 'Those weights are a ton each. Let them through.', ammo: 6, par: 3, depth: 1, rows: ['WWWWW', 'GGGGG', 'CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
-  { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 4, par: 1, depth: 1, rows: ['SSSSS', 'SSSSS', 'SSTSS', 'SSSSS', '#####', '|...|', 'P...P'] },
+  { name: 'TNT CORE', tip: 'Stone is tough. Find the soft middle.', ammo: 11, par: 7, depth: 1, rows: ['SSSSS', 'SSSSS', 'SSTSS', 'SSSSS', 'GGGGG'] },
   { name: 'DEAD WEIGHT', tip: 'A falling ton crushes stone.', ammo: 9, par: 5, depth: 1, rows: ['W...W', 'G...G', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS', 'SCCCS'] },
-  { name: 'ICE SHELF', tip: 'Ice is slippery. Tilt the shelf.', ammo: 6, par: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'CSCSC', 'IIIII', '#####', 'G...G', 'G...G', 'G...G'] },
-  { name: 'BALANCE', tip: 'One post. Tip it.', ammo: 5, par: 2, depth: 1, width: 3, rows: ['CCC.CCC', 'CCC.CCC', 'SCC.CCS', '#######', '...|...', '...|...', '...P...'] },
-  { name: 'LOG ROLL', tip: 'Logs roll. Give them a slope.', ammo: 9, par: 5, depth: 1, rows: ['L.L.L.L', 'CCCCCCC', 'CSCSCSC', '#######', 'G.....G', 'G.....G', 'G.....G'] },
-  { name: 'LOAD BEARING', tip: 'Iron on one side, glass on the other.', ammo: 5, par: 2, depth: 1, rows: ['CCCCC', 'SCSCS', 'CCCCC', 'IIIII', '#####', 'W...G', 'W...G', 'W...G'] },
+  { name: 'ICE SHELF', tip: 'Ice is slippery. Pull the glass out from under it.', ammo: 12, par: 7, depth: 2, rows: ['|.|.|', 'H.H.H', 'IIIII', 'GGGGG'] },
+  { name: 'TIMBER', tip: 'Glass legs. Kick them out.', ammo: 11, par: 6, depth: 3, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'G.G.G.G'] },
+  { name: 'LOG ROLL', tip: 'Logs roll. Give them a slope.', ammo: 21, par: 14, depth: 1, rows: ['L.L.L.L', 'CCCCCCC', 'CSCSCSC', 'GGGGGGG'] },
+  { name: 'LOAD BEARING', tip: 'Iron on one side, glass on the other.', ammo: 16, par: 10, depth: 1, rows: ['CCCCC', 'SCSCS', 'CCCCC', 'IIIII', 'WWGGG'] },
   {
     name: 'COUNTING HOUSE',
     tip: 'Two vaults. Each has a weak spot.',
-    ammo: 16,
-    par: 10,
+    ammo: 26,
+    par: 18,
     depth: 1,
     rows: [],
     platforms: [
       { x: -3, depth: 1, rows: ['CCTCC', 'CSGSC', 'CSGSC', 'SSGSS'] },
-      { x: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'IIIII', '#####', 'G...G'] },
+      { x: 3, depth: 1, rows: ['CSCSC', 'SCSCS', 'IIIII', 'GGGGG'] },
     ],
   },
 ];
+
+// Tall gifts (H) stand on end and tip over backward: lined up front to back they go down
+// like dominoes, so one good shot can take a whole row.
+const twin = (rows: string[], depth = 2, bridge: string[] = ['C', 'C']): LevelDef => ({
+  ammo: 12,
+  depth,
+  rows: [],
+  platforms: [
+    // A little room at the edges, so the bridge's ends don't lean on the gifts.
+    { x: -2.35, w: 3.8, depth, rows },
+    { x: 2.35, w: 3.8, depth, rows },
+  ],
+  bridges: [{ a: 0, b: 1, rows: bridge }],
+});
 
 // Every block level has at least 20 targets, and they get bigger as you go.
 export const LEVELS: LevelDef[] = [
   { ammo: 10, depth: 1, rows: ['CCCCC', 'CCCCC', 'CCCCC', 'CCCCC'] },
   { ammo: 10, depth: 2, rows: ['..C..', '.CCC.', 'CCCCC', 'CCCCC'] },
-  // A table: knock a leg out and the load comes down
-  { ammo: 9, depth: 2, rows: ['CCCCC', 'CCCCC', 'CGCGC', '#####', '|...|', 'P...P'] },
+  // The first tall gifts: knock one over backward
+  { ammo: 9, depth: 2, rows: ['|.|.|', 'H.H.H', 'CCCCC', 'CCCCC'] },
   { ammo: 10, depth: 2, rows: ['GGGGG', 'CCCCC', 'CBCBC', 'CCCCC'] },
   { ammo: 11, depth: 2, rows: ['^.^.^', 'C.C.C', '|.|.|', 'P.P.P', 'CCCCC', 'CCCCC'] },
-  { ammo: 11, depth: 2, rows: ['SCSCS', 'CGCGC', '#####', 'G...G', 'G...G', 'CCCCC'] },
-  // A street: a house between two towers
-  {
-    ammo: 10,
-    depth: 2,
-    rows: [],
-    width: 8,
-    structures: [
-      { type: 'tower', x: -2.7, w: 1.8, d: 1.8, floors: 7 },
-      { type: 'house', x: 0, w: 2.6, d: 2 },
-      { type: 'tower', x: 2.7, w: 1.8, d: 1.8, floors: 5 },
-    ],
-  },
+  { ammo: 11, depth: 3, rows: ['|.|.|', '|.|.|', 'H.H.H', 'SCSCS'] },
+  // A skyline: the middle one stands tallest
+  { ammo: 10, depth: 3, rows: ['..|..', '|.|.|', '|.|.|', 'H.H.H', 'CCCCC', 'CCCCC'] },
   // Twin rocks with a bridge
   {
     ammo: 12,
@@ -322,9 +151,9 @@ export const LEVELS: LevelDef[] = [
     ],
     bridges: [{ a: 0, b: 1, rows: ['C', 'C'] }],
   },
-  { ammo: 12, depth: 2, rows: ['.B.B.', 'BBBBB', '#####', '|...|', '|...|', 'P...P', 'CCCCC'] },
+  { ammo: 12, depth: 3, rows: ['|.B.|', '|.B.|', 'H.B.H', 'CCCCC'] },
   { ammo: 12, depth: 2, rows: ['.O.O.', '.C.C.', 'OCOCO', '|C|C|', 'PCPCP', 'CCCCC'] },
-  { ammo: 12, depth: 2, rows: ['.CCC.', 'CCTCC', 'SSSSS', '#####', '|...|', 'P...P', 'CCCCC'] },
+  { ammo: 12, depth: 2, rows: ['....T..', '|.|.CCC', '|.|.CCC', 'H.H.CCC'] },
   // Two rocks: a low wall in front, a tower off to the side behind it
   {
     ammo: 14,
@@ -335,28 +164,27 @@ export const LEVELS: LevelDef[] = [
       { x: 0, z: 5, rows: ['.B.', 'CGC', 'CCC', 'CTC', 'CCC'] },
     ],
   },
-  { ammo: 9, depth: 1, rows: [], star: true },
-  STAGES[0],
-  { ammo: 10, depth: 2, rows: [], width: 7, structures: [{ type: 'office', x: -1.6, w: 3, d: 2, floors: 5 }, { type: 'tower', x: 1.9, w: 1.8, d: 1.8, floors: 6 }] },
-  // Balanced on one post
-  { ammo: 12, depth: 2, rows: ['SS...SS', 'SSC.CSS', '#######', '...|...', '...|...', '...P...'] },
-  // Two stories: a small frame standing on a big one
-  { ammo: 16, depth: 2, rows: ['..L.L..', '.SCCCS.', '.#####.', '.G...G.', 'CCSCSCC', 'CCCCCCC', '#######', '|.....|', 'P.....P'] },
+  // Dominoes, five deep
+  { ammo: 9, depth: 5, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H'] },
+  twin(['|.|', '|.|', 'H.H', 'CCC'], 3),
+  { ammo: 10, depth: 2, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'GCGCGCG'] },
+  { ammo: 12, depth: 3, rows: ['|...|', 'H.T.H', 'CCCCC', 'CCCCC'] },
+  // Two stories: a tall gift standing on a crate between two more
+  { ammo: 16, depth: 2, rows: ['..|..', '.|H|.', '.HCH.', 'CCCCC', 'CCCCC'] },
   { ammo: 16, depth: 2, rows: ['B...B', 'C...C', 'C.T.C', 'G.C.G', 'GCCCG', 'GCGCG'] },
-  { ammo: 9, depth: 2, rows: [], width: 6, structures: [{ type: 'tower', x: -1.3, w: 1.8, d: 1.8, floors: 7 }, { type: 'tower', x: 1.3, w: 1.8, d: 1.8, floors: 5 }] },
-  { ammo: 12, depth: 1, rows: [], star: 'polish' },
-  STAGES[1],
-  // Across the canyon: a tower and an office joined by a bridge
+  { ammo: 9, depth: 2, rows: ['|.....|', '|.|.|.|', 'H.H.H.H', 'SSSSSSS'] },
+  { ammo: 12, depth: 4, rows: ['.|.|.', '.H.H.', 'CCCCC'] },
+  // A low wall in front, a row of tall gifts behind it
   {
     ammo: 14,
     depth: 2,
     rows: [],
     platforms: [
-      { x: -3.4, w: 3.8, structures: [{ type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 6 }] },
-      { x: 3.4, w: 3.8, structures: [{ type: 'office', x: 0, w: 3, d: 2, floors: 4 }] },
+      { x: 0, rows: ['C.C.C', 'CCCCC'] },
+      { x: 0, z: 5, depth: 3, rows: ['|.|.|', '|.|.|', 'H.H.H'] },
     ],
-    bridges: [{ a: 0, b: 1, rows: ['B', 'C', 'C'] }],
   },
+  twin(['|.|', '|.|', 'H.H', 'CCC', 'CCC'], 2, ['B', 'C', 'C']),
   // Three rocks
   {
     ammo: 18,
@@ -368,22 +196,24 @@ export const LEVELS: LevelDef[] = [
       { x: 0, z: 9, rows: ['^.^', 'C.C', '|.|', 'P.P', 'CCC'] },
     ],
   },
-  { ammo: 16, depth: 2, rows: ['LL.LL', 'IIIII', '#####', '|.|.|', 'P.P.P', 'SCCCS'] },
-  { ammo: 16, depth: 2, rows: ['L.L.L', 'CCSCC', 'CTCTC', '#####', '|.|.|', 'P.P.P'] },
+  // Tall gifts on ice: they skate as they fall
+  { ammo: 16, depth: 3, rows: ['|.|.|', 'H.H.H', 'IIIII', 'SCCCS'] },
+  { ammo: 16, depth: 2, rows: ['|.T.|', '|.C.|', 'H.C.H', 'CCCCC'] },
+  { ammo: 11, depth: 3, rows: ['|.|.|.|', 'H.H.H.H', 'GGGGGGG'] },
+  { ammo: 18, depth: 2, rows: ['...|...', '.|.|.|.', '.H.H.H.', 'SSCTCSS', 'SCCCCCS'] },
+  { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
+  { ammo: 10, depth: 4, rows: ['|...|', 'H.T.H', 'CCCCC'] },
+  // Two tall-gift rocks, and a row of tall gifts behind them
   {
-    ammo: 11,
+    ammo: 16,
     depth: 2,
     rows: [],
-    width: 8,
-    structures: [
-      { type: 'office', x: -2.1, w: 3, d: 2, floors: 5 },
-      { type: 'office', x: 2.1, w: 3, d: 2, floors: 4 },
+    platforms: [
+      { x: -2.35, rows: ['|.|', 'H.H', 'CCC'] },
+      { x: 2.35, rows: ['|.|', 'H.H', 'CCC'] },
+      { x: 0, z: 5, w: 7.3, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H'] },
     ],
   },
-  { ammo: 18, depth: 2, rows: ['..T..', '.CSC.', '.###.', '.G.G.', 'CCSCC', 'IIIII', '#####', '|...|', 'P...P'] },
-  { ammo: 16, depth: 2, rows: ['.^.^.', '.C.C.', '.|.|.', '.P.P.', '.C.C.', '.|.|.', '.P.P.', 'SSSSS'] },
-  { ammo: 10, depth: 1, rows: [], star: 'propeller' },
-  STAGES[2],
   // Three rocks in a row, two bridges, a tall tower in the middle
   {
     ammo: 20,
@@ -412,29 +242,45 @@ export const LEVELS: LevelDef[] = [
     ],
     bridges: [{ a: 1, b: 2 }],
   },
-  STAGES[4],
-  // Downtown
+  { ammo: 16, depth: 2, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'CTCCCTC', 'CCCCCCC'] },
+  // Downtown: tall gifts of different heights
   {
     ammo: 16,
-    depth: 2,
+    depth: 3,
     rows: [],
-    width: 7.8,
-    structures: [
-      { type: 'house', x: -2.75, w: 2.2, d: 2 },
-      { type: 'tower', x: 0, w: 1.8, d: 1.8, floors: 7 },
-      { type: 'office', x: 2.75, w: 2.2, d: 2, floors: 4 },
+    platforms: [
+      { x: -2.35, depth: 3, rows: ['..|', '|.|', 'H.H', 'SSS'] },
+      { x: 2.35, depth: 3, rows: ['|..', '|.|', 'H.H', 'SSS'] },
     ],
   },
-  STAGES[3],
-  // A full Christmas match: six more stages back to back
-  STAGES[5],
-  STAGES[6],
-  STAGES[7],
-  STAGES[8],
-  STAGES[9],
-  STAGES[10],
-  STAGES[11],
-  STAGES[12],
+  { ammo: 14, depth: 3, rows: ['|.|.|', '|.|.|', 'H.H.H', 'G.G.G', 'CCCCC'] },
+  // A run of big ones to finish
+  { ammo: 10, depth: 5, rows: ['|.|.|.|', '|.|.|.|', '|.|.|.|', 'H.H.H.H'] },
+  twin(['|.|', 'H.H', 'TCT', 'CCC'], 2, ['B', 'C']),
+  { ammo: 14, depth: 3, rows: ['.|.|.', '.H.H.', 'CGCGC', 'CCCCC'] },
+  { ammo: 14, depth: 2, rows: ['|.|.|.|', 'H.H.H.H', 'IIIIIII', 'SSSSSSS'] },
+  {
+    ammo: 20,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: 0, rows: ['|.|.|.|', 'H.H.H.H'] },
+      { x: 0, z: 4.5, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'CCCCCCC'] },
+      { x: 0, z: 9, rows: ['|.|.|.|', '|.|.|.|', '|.|.|.|', 'H.H.H.H'] },
+    ],
+  },
+  { ammo: 16, depth: 4, rows: ['..|..', '.|H|.', '.HCH.', 'CCCCC'] },
+  { ammo: 16, depth: 2, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'B.B.B.B', 'CCCCCCC'] },
+  {
+    ammo: 24,
+    depth: 2,
+    rows: [],
+    platforms: [
+      { x: -2.35, rows: ['|.|', 'H.H', 'CCC'] },
+      { x: 2.35, rows: ['|.|', 'H.H', 'CCC'] },
+      { x: 0, z: 5, w: 7.3, depth: 3, rows: ['|.|.|.|', '|.|.|.|', 'H.H.H.H', 'CTCCCTC'] },
+    ],
+  },
 ];
 
 // Each puzzle slots in after one of the levels above (counted before any go in),
@@ -473,7 +319,7 @@ function countRows(rows: string[], depth: number): number {
     // Runs of # or = are one piece each; roofs and logs one per cell across the depth.
     n += (row.match(/#+|=+/g) ?? []).length;
     n += (row.match(/[\^L]/g) ?? []).length;
-    n += (row.match(/[CSGBTOIP]/g) ?? []).length * depth;
+    n += (row.match(/[CSGBTOIPH]/g) ?? []).length * depth;
   }
   return n;
 }
@@ -506,22 +352,16 @@ function width(rows: string[]) {
 
 /** Builds endless levels once the hand-made ones run out. */
 function generateLevel(index: number): LevelDef {
-  // Every eighth endless level is a steel stage, and every eighth (offset) a puzzle.
-  if (index % 8 === 6) return STAGES[(Math.floor(index / 8) + 1) % STAGES.length];
+  // Every eighth endless level is a puzzle.
   if (index % 8 === 4) return PUZZLES[Math.floor(index / 8) % PUZZLES.length];
-  // Every fourth endless level is a Texas star, with a little less ammo each lap.
-  if (index % 4 === 2) {
-    const kind = (['texas', 'polish', 'propeller'] as const)[Math.floor(index / 4) % 3];
-    const plates = kind === 'texas' ? 5 : kind === 'polish' ? 8 : 6;
-    return { ammo: plates + Math.max(2, 5 - Math.floor((index - 14) / 8)), depth: 1, rows: [], star: kind };
-  }
   const rnd = mulberry32(index * 9973 + 17);
   const need = minTargets(index);
+  if (index % 8 === 6) return dominoes(rnd, need);
   if (index % 4 === 3) return multiRock(rnd, need);
-  if (index % 4 === 0) return town(rnd, need);
-  // A compound: frames and towers on narrow rocks (so it all fits an upright phone),
+  if (index % 4 === 0 || index % 4 === 2) return skyline(rnd, need);
+  // A compound: tall gifts and towers on narrow rocks (so it all fits an upright phone),
   // deeper and then more rocks until there's enough to knock down.
-  const piece = () => (rnd() < 0.7 ? frame(rnd, rnd() < 0.5 ? 5 : 7) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4)));
+  const piece = () => (rnd() < 0.65 ? gifts(rnd, rnd() < 0.5 ? 5 : 7) : tower(rnd, rnd() < 0.5 ? 3 : 5, 5 + Math.floor(rnd() * 4)));
   const rocks: string[][] = [piece()];
   let depth = 2;
   const total = () => rocks.reduce((n, r) => n + countRows(r, depth), 0);
@@ -541,28 +381,38 @@ function generateLevel(index: number): LevelDef {
 /** The widest a rock's rows may be: wider won't fit an upright phone. */
 const ROCK_COLS = 7;
 
-/** A bit of town: three or four buildings in a row, taller as you go. */
-function town(rnd: () => number, need: number): LevelDef {
-  const want = Math.min(need, 50);
+/** Rows of tall gifts lined up front to back, deep enough to make the count: knock the
+ *  front one and the row goes down behind it. Now and then on glass or ice. */
+function dominoes(rnd: () => number, need: number): LevelDef {
+  const tall = 2 + Math.floor(rnd() * 3);
+  const r = rnd();
+  const base = r < 0.3 ? 'GGGGGGG' : r < 0.5 ? 'IIIIIII' : r < 0.8 ? 'CCCCCCC' : '';
+  const rows = [...Array(tall - 1).fill('|.|.|.|'), 'H.H.H.H', ...(base ? [base] : [])];
+  let depth = 4;
+  while (depth < 8 && countRows(rows, depth) < need) depth++;
+  return { ammo: 10, depth, rows };
+}
+
+/** A skyline on two or three rocks: tall gifts of different heights on solid bases. */
+function skyline(rnd: () => number, need: number): LevelDef {
   let def: LevelDef = { ammo: 12, depth: 2, rows: [] };
-  for (let tries = 0; tries < 14; tries++) {
-    const extra = Math.floor(tries / 2);
-    const floors = () => 4 + Math.floor(rnd() * 4) + extra;
-    const pickOne = (x: number): Structure => {
-      const r = rnd();
-      if (r < 0.45) return { type: 'tower', x, w: 1.8, d: 1.8, floors: floors() };
-      if (r < 0.8) return { type: 'office', x, w: 2.4, d: 2, floors: floors() };
-      if (r < 0.92) return { type: 'house', x, w: 2.4, d: 2 };
-      return { type: 'wall', x, w: 2, h: 2.2 };
-    };
-    // Three slim buildings on one block, so it fits an upright phone.
-    const step = 2.3;
-    const structures = [-1, 0, 1].map((i) => {
-      const st = pickOne(i * step);
-      return 'w' in st && st.type !== 'wall' ? { ...st, w: Math.min(st.w, 2) } : st;
-    });
-    def = { ammo: 12, depth: 2, rows: [], width: step * 3 + 0.2, structures };
-    if (countTargets(def) >= want) break;
+  for (let tries = 0; tries < 10; tries++) {
+    const depth = 2 + Math.floor(tries / 3);
+    const three = tries % 2 === 1;
+    const rock = () => gifts(rnd, 3);
+    def = three
+      ? {
+          ammo: 12,
+          depth,
+          rows: [],
+          platforms: [
+            { x: -2.35, depth, rows: rock() },
+            { x: 2.35, depth, rows: rock() },
+            { x: 0, z: 5, w: 7.3, depth, rows: gifts(rnd, 7) },
+          ],
+        }
+      : { ammo: 12, depth, rows: [], platforms: [{ x: -2.35, depth, rows: rock() }, { x: 2.35, depth, rows: rock() }] };
+    if (countTargets(def) >= need) break;
   }
   return def;
 }
@@ -570,7 +420,8 @@ function town(rnd: () => number, need: number): LevelDef {
 /** Endless levels on several rocks: twins with a bridge, two rows, or three in a row. */
 function multiRock(rnd: () => number, need: number): LevelDef {
   const kind = Math.floor(rnd() * 3);
-  const bridgeRows = () => (rnd() < 0.5 ? ['C', 'C'] : rnd() < 0.5 ? ['O', 'C'] : ['B', 'C']);
+  // No snowballs on the bridge: one rolls off by itself and knocks the tall gifts over.
+  const bridgeRows = () => (rnd() < 0.6 ? ['C', 'C'] : ['B', 'C']);
   // Try a few layouts and keep the first that's big enough without being huge.
   let best: LevelDef | null = null;
   let bestOff = Infinity;
@@ -583,8 +434,8 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         depth,
         rows: [],
         platforms: [
-          { x: -2.35, depth, rows: frame(rnd, 3) },
-          { x: 2.35, depth, rows: frame(rnd, 3) },
+          { x: -2.35, w: 3.8, depth, rows: gifts(rnd, 3) },
+          { x: 2.35, w: 3.8, depth, rows: gifts(rnd, 3) },
         ],
         bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
@@ -595,7 +446,7 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         rows: [],
         platforms: [
           { x: 0, w: 7.3, depth, rows: tower(rnd, 7, 3) },
-          { x: 0, z: 5, depth, rows: frame(rnd, 7) },
+          { x: 0, z: 5, depth, rows: gifts(rnd, 7) },
         ],
       };
     } else {
@@ -604,9 +455,9 @@ function multiRock(rnd: () => number, need: number): LevelDef {
         depth,
         rows: [],
         platforms: [
-          { x: -2.35, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
-          { x: 2.35, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
-          { x: 0, z: 5, w: 7.3, depth, rows: frame(rnd, 7) },
+          { x: -2.35, w: 3.8, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: 2.35, w: 3.8, depth, rows: tower(rnd, 3, 4 + Math.floor(rnd() * 3)) },
+          { x: 0, z: 5, w: 7.3, depth, rows: gifts(rnd, 7) },
         ],
         bridges: [{ a: 0, b: 1, rows: bridgeRows() }],
       };
@@ -622,63 +473,37 @@ function multiRock(rnd: () => number, need: number): LevelDef {
   return best!;
 }
 
-/** A built structure with weak points: a load up top, a concrete lintel under it, and legs
- *  under that. Find the leg or the layer that holds it all, and the load comes down hard.
- *  Sometimes the lintel balances on one post, sometimes the load rides on ice, sometimes a
- *  second, smaller frame stands on the first. Rows come out top first, all `cols` wide. */
-function frame(rnd: () => number, cols: number, tiers = rnd() < 0.35 ? 2 : 1): string[] {
-  const out: string[] = [];
-  const pad = (row: string) => {
-    const l = Math.floor((cols - row.length) / 2);
-    return '.'.repeat(l) + row + '.'.repeat(cols - row.length - l);
-  };
-  let w = cols;
-  for (let t = 0; t < tiers && w >= 3; t++) {
-    const tier: string[] = [];
-    const balance = w >= 5 && rnd() < 0.25;
-    const legsAt = balance ? [Math.floor(w / 2)] : w >= 5 && rnd() < 0.5 ? [0, Math.floor(w / 2), w - 1] : [0, w - 1];
-    const legH = 1 + Math.floor(rnd() * (t === 0 ? 3 : 2));
-    const r = rnd();
-    // Pillars are the usual legs; glass gives way at a touch; stone and crates stand firm.
-    const legKind = balance ? 'P' : r < 0.45 ? 'P' : r < 0.7 ? 'G' : r < 0.85 ? 'S' : 'C';
-    for (let y = 0; y < legH; y++) {
-      let row = '';
-      for (let x = 0; x < w; x++) {
-        if (!legsAt.includes(x)) row += '.';
-        else if (legKind === 'P') row += y === 0 ? 'P' : '|';
-        else row += legKind;
-      }
-      tier.push(row); // bottom first for now
+/** Tall gifts standing on a solid base: every other column a gift two to four high,
+ *  sometimes with TNT or a barrel between them, on one or two rows of crates, adobe or
+ *  glass. Glass under a gift gives way at a touch and drops it. Rows come out top first,
+ *  all `cols` wide. */
+function gifts(rnd: () => number, cols: number): string[] {
+  const baseRows = 1 + Math.floor(rnd() * 2);
+  const base: string[] = [];
+  for (let y = 0; y < baseRows; y++) {
+    let row = '';
+    for (let x = 0; x < cols; x++) {
+      const q = rnd();
+      // No lone ice block: a tall gift standing on one slides off by itself.
+      row += y === 0 && q < 0.25 ? 'S' : q < 0.6 ? 'C' : q < 0.78 ? 'S' : q < 0.92 ? 'G' : 'T';
     }
-    tier.push('#'.repeat(w));
-    // Now and then the load rides on a layer of ice: knock it out and everything skates.
-    if (rnd() < 0.3) tier.push('I'.repeat(w));
-    const loadRows = 1 + Math.floor(rnd() * 3);
-    let lw = w;
-    for (let y = 0; y < loadRows && lw > 0; y++) {
-      let row = '';
-      for (let x = 0; x < lw; x++) {
-        const q = rnd();
-        const top = y === loadRows - 1;
-        row += q < 0.38 ? 'S' : q < 0.62 ? 'C' : q < 0.72 ? 'T' : q < 0.8 ? 'G' : top && q < 0.9 ? 'L' : top ? 'W' : 'S';
-      }
-      // A balanced beam needs a little weight out at both ends, nothing in the middle.
-      // The same heavy piece on each end, so it balances until you tip it.
-      if (balance && y === 0) {
-        const end = rnd() < 0.5 ? 'S' : 'C';
-        row = end + '.'.repeat(lw - 2) + end;
-      }
-      tier.push(row);
-      if (balance) break;
-      // Only the top tier's load may taper: another frame has to stand on this one.
-      if (t === tiers - 1 && rnd() < 0.5) lw -= 2;
-    }
-    out.push(...tier.map(pad));
-    if (balance) break;
-    w -= 2;
+    base.push(row);
   }
-  // A roof of logs or a gingerbread roof can't sit on nothing: only the last row may hold logs.
-  return out.reverse();
+  const heights = Array.from({ length: cols }, (_, x) => (x % 2 === 0 ? 2 + Math.floor(rnd() * 3) : 0));
+  // Between the gifts, now and then a short stack: TNT, a barrel or a crate or two.
+  const between = Array.from({ length: cols }, (_, x) => (x % 2 === 1 && rnd() < 0.45 ? (rnd() < 0.3 ? 'T' : rnd() < 0.5 ? 'B' : 'C') : ''));
+  const top = Math.max(...heights);
+  const rows: string[] = [];
+  for (let y = top - 1; y >= 0; y--) {
+    let row = '';
+    for (let x = 0; x < cols; x++) {
+      if (heights[x] > y) row += y === 0 ? 'H' : '|';
+      else if (between[x] && y < (between[x] === 'C' ? 2 : 1)) row += between[x];
+      else row += '.';
+    }
+    rows.push(row);
+  }
+  return [...rows, ...base];
 }
 
 /** A tall, narrow stack, built from the bottom up so every block has something under it. */
@@ -711,7 +536,9 @@ function tower(rnd: () => number, cols: number, height: number): string[] {
   for (let y = 1; y < tall; y++) {
     for (let x = 0; x < cols; x++) {
       const ok = (c: string) => c !== '.' && c !== '|' && c !== 'O';
-      if (ok(rows[y][x]) && ok(rows[y - 1][x]) && rnd() < 0.12) {
+      // Nothing may rest on a pillar's narrow top: it would roll off by itself.
+      const clear = y < 2 || rows[y - 2][x] === '.';
+      if (clear && ok(rows[y][x]) && ok(rows[y - 1][x]) && rnd() < 0.12) {
         rows[y] = rows[y].slice(0, x) + 'P' + rows[y].slice(x + 1);
         rows[y - 1] = rows[y - 1].slice(0, x) + '|' + rows[y - 1].slice(x + 1);
       }

@@ -122,16 +122,18 @@ interface Props {
   friction: number;
   restitution: number;
 }
+// Grippy: wrapped gifts and adobe grab each other, so a stack holds together and
+// topples as a piece instead of sliding apart. Only ice is slippery.
 const PROPS: Record<BlockKind, Props> = {
-  crate: { density: 1, friction: 0.5, restitution: 0.05 },
-  plank: { density: 0.8, friction: 0.6, restitution: 0.02 },
-  stone: { density: 1.8, friction: 0.6, restitution: 0.02 },
-  glass: { density: 0.6, friction: 0.35, restitution: 0.1 },
-  barrel: { density: 0.9, friction: 0.45, restitution: 0.1 },
-  tnt: { density: 1, friction: 0.5, restitution: 0.05 },
-  pillar: { density: 1.2, friction: 0.6, restitution: 0.02 },
+  crate: { density: 1, friction: 0.9, restitution: 0.03 },
+  plank: { density: 0.8, friction: 0.9, restitution: 0.02 },
+  stone: { density: 1.8, friction: 0.95, restitution: 0.02 },
+  glass: { density: 0.6, friction: 0.7, restitution: 0.08 },
+  barrel: { density: 0.9, friction: 0.8, restitution: 0.06 },
+  tnt: { density: 1, friction: 0.9, restitution: 0.03 },
+  pillar: { density: 1.2, friction: 0.9, restitution: 0.02 },
   snowball: { density: 0.7, friction: 0.8, restitution: 0.15 },
-  roof: { density: 0.9, friction: 0.6, restitution: 0.02 },
+  roof: { density: 0.9, friction: 0.9, restitution: 0.02 },
   // Buildings are big hollow blocks: light for their size, so you can shove them off.
   house: { density: 0.5, friction: 0.5, restitution: 0.05 },
   office: { density: 0.6, friction: 0.5, restitution: 0.05 },
@@ -143,9 +145,11 @@ const PROPS: Record<BlockKind, Props> = {
   // Rounds only nudge them (see shrugOff): they come down by other means.
   weight: { density: 6, friction: 0.9, restitution: 0 },
   // A log rolls once it's loose. A concrete beam is the heaviest thing a shot will move.
-  log: { density: 1.1, friction: 0.7, restitution: 0.04 },
+  log: { density: 1.1, friction: 0.9, restitution: 0.04 },
   beam: { density: 2.4, friction: 0.7, restitution: 0 },
   ice: { density: 0.9, friction: 0.02, restitution: 0.05 },
+  // Light for its size and standing on a narrow edge: one good hit tips it over.
+  tall: { density: 0.6, friction: 0.9, restitution: 0.02 },
 };
 // What each kind of block sounds like when something smacks it.
 const HIT_MAT: Record<BlockKind, HitMaterial> = {
@@ -168,6 +172,7 @@ const HIT_MAT: Record<BlockKind, HitMaterial> = {
   ice: 'glass',
   log: 'wood',
   beam: 'concrete',
+  tall: 'gift',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
@@ -200,6 +205,7 @@ const TOUGHNESS: Record<BlockKind, number> = {
   ice: 99,
   log: 7,
   beam: 16,
+  tall: 6,
 };
 // A falling weight crushes whatever it lands on from about half a metre up.
 const CRUSH_SPEED = 4.2;
@@ -222,6 +228,7 @@ const KIND_BY_CHAR: Record<string, BlockKind> = {
 /** The weight is a tool, never a target: it doesn't count toward clearing the level. */
 const isTarget = (b: { kind: BlockKind }) => b.kind !== 'weight';
 const PILLAR_D = 0.5;
+const TALL_D = 0.42;
 const ROOF_H = 0.62;
 
 // ---------------------------------------------------------------- state
@@ -593,6 +600,13 @@ function buildRows(o: Top, rowsIn: string[], depth: number) {
         while (top - 1 >= 0 && rows[top - 1][c] === '|') top--;
         const h = floors[top] + rowH[top] - floor - 0.02;
         for (let k = 0; k < depth; k++) addBlock('pillar', colX(c), floor + h / 2 + 0.005, rowZ(k), PILLAR_D, h, PILLAR_D);
+      } else if (ch === 'H') {
+        // A tall gift on end, as high as the '|' stacked above it: wide, thin front to
+        // back, so a hit tips it over backward into whatever stands behind.
+        let top = r;
+        while (top - 1 >= 0 && rows[top - 1][c] === '|') top--;
+        const h = floors[top] + rowH[top] - floor - 0.02;
+        for (let k = 0; k < depth; k++) addBlock('tall', colX(c), floor + h / 2 + 0.005, rowZ(k), BLOCK - 0.06, h, TALL_D);
       } else if (ch === '^') {
         addBlock('roof', colX(c), floor + ROOF_H / 2 + 0.005, o.z, BLOCK, ROOF_H, depth - 0.06);
       } else if (ch === '=') {
@@ -1023,7 +1037,7 @@ function buildLevel(index: number) {
   setRock(tops);
   for (const t of tops) {
     const rb = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.y - 0.3, t.z));
-    world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.5), rb);
+    world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.9), rb);
     rockBodies.push(rb);
   }
   const nearTops = tops.filter((t) => !t.yards);
@@ -1632,7 +1646,7 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
   const bits = how === 'shatter' || how === 'poof' ? 22 : 14;
   burst(pos, color, bits, how === 'shatter' ? 5 : 6);
-  if (b.kind === 'crate') burst(pos, '#ffd23f', 6, 5, 0.12);
+  if (b.kind === 'crate' || b.kind === 'tall') burst(pos, '#ffd23f', 6, 5, 0.12);
   // A whole building can come down at once: don't stack fifty pops on top of each other.
   if (how === 'shatter') sfx.glass();
   else if (time - lastPop > 0.06) {
@@ -1714,6 +1728,7 @@ const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolea
   plank: { flat: true },
   roof: { colors: ['#9c5a2e', '#fff7f2'] },
   log: { colors: ['#8a5a2b', '#e8b878'] },
+  tall: { colors: ['#c89a5b'] },
   beam: { rocky: true, colors: ['#b9b4ab', '#8f8a82'] },
   house: { colors: ['#f3e6cf', '#c1502e'] },
   office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
