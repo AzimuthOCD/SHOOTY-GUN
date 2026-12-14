@@ -46,5 +46,33 @@ export default async function run() {
   t.check(wide.length === 0, `levels 1 to 120 are all 8.6 m wide or less${wide.length ? `, too wide: ${wide.join(' ')}` : ''}`);
   t.check(g.errors.length === 0, `no page errors ${g.errors.join('; ')}`);
   await g.close();
+
+  // Every target is in plain sight: far steel isn't behind a tree or mesa or past the edge
+  // of the screen, and nothing sits under the booster buttons. Upright phone and iPad.
+  for (const device of ['iPhone 13', 'iPad Pro 11 landscape']) {
+    const p = await startGame({ device });
+    const bad = await p.page.evaluate(() => {
+      const out = [];
+      for (const n of [8, 39, 46, 55, 120, 127, 199, 343, 415, 448]) {
+        const g = window.shootyGun;
+        g.level(n);
+        g.advance(3);
+        const c = document.querySelector('canvas').getBoundingClientRect();
+        const rects = [...document.querySelectorAll('#boosters .booster')].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+        for (const s of g.sightLines()) {
+          const x0 = c.left + ((s.box[0] + 1) / 2) * c.width;
+          const x1 = c.left + ((s.box[2] + 1) / 2) * c.width;
+          const y0 = c.top + ((1 - s.box[3]) / 2) * c.height;
+          const y1 = c.top + ((1 - s.box[1]) / 2) * c.height;
+          if (rects.some((r) => x1 > r.left && x0 < r.right && y1 > r.top && y0 < r.bottom)) out.push(`${n} ${s.kind} under the buttons`);
+          if (Math.abs(s.ndc[0]) > 0.95 || Math.abs(s.ndc[1]) > 0.95) out.push(`${n} ${s.kind} off screen`);
+          if (s.far && s.hidden) out.push(`${n} far steel behind ${s.hidden}`);
+        }
+      }
+      return out;
+    });
+    t.check(bad.length === 0, `${device}: every target in sight${bad.length ? `: ${bad.slice(0, 4).join('; ')}` : ''}`);
+    await p.close();
+  }
   return t.done();
 }

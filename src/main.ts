@@ -14,6 +14,7 @@ import {
   addShake,
   burst,
   camera,
+  scene,
   clearEffects,
   confetti,
   disposeMesh,
@@ -29,12 +30,14 @@ import {
   poseGun,
   gunMuzzle,
   setMuzzleY,
+  setFrameFloor,
   framingInfo,
   setKillCam,
   gunRig,
   render,
   resize,
   setRock,
+  clearSightLines,
   IPSC,
   RACK_R,
   PADDLE,
@@ -944,11 +947,12 @@ function arrange(given: Platform[], givenBridges: Bridge[]) {
     if (highest + EYE_OVER <= eye + 0.05) break;
     eye = highest + EYE_OVER;
   }
-  // Long-range steel would hide behind the raised rows: stand it off to one side.
+  // Long-range steel would hide behind the raised rows: stand it off to one side, but not
+  // so far that it leaves an upright phone's screen.
   out.forEach((p, i) => {
     if (!p.yards) return;
     const side = p.x === 0 ? (i % 2 ? 1 : -1) : Math.sign(p.x);
-    out[i] = { ...p, x: side * Math.max(Math.abs(p.x), p.yards * YARD * 0.32) };
+    out[i] = { ...p, x: side * Math.max(Math.abs(p.x), p.yards * YARD * 0.22) };
   });
   // Bridges only between neighbours left in the same row.
   const rowOf = new Map<number, number>();
@@ -1053,6 +1057,12 @@ function buildLevel(index: number) {
   // The rifle stands above every rock top, so no shot at a rock has to climb.
   const eyeY = (nearTops.length ? Math.max(...nearTops.map((t) => t.y)) : ROCK_TOP) + EYE_OVER;
   setFraming(frame, plats.filter((p) => !p.yards && !p.far).length > 1, plats.some((p) => p.yards || p.far), eyeY);
+  // Trees and mesas in front of far steel step aside for the level.
+  const farSpots = steels.filter((st) => st.far).map((st) => steelAimPoint(st).clone());
+  tops.forEach((t, i) => {
+    if (plats[i].far || plats[i].yards) farSpots.push(new THREE.Vector3(t.x, t.y + 0.5, t.z));
+  });
+  clearSightLines(new THREE.Vector3(0, eyeY, CAM_POS.z), farSpots);
   // Bigger towers need more shots: at least one per ~2.6 blocks, plus a cushion,
   // plus extra for heavy adobe.
   const adobe = blocks.filter((b) => b.kind === 'stone').length;
@@ -2585,6 +2595,12 @@ function placeMuzzle(dt: number) {
   const mid = c.left + c.width / 2;
   const blocks = b.height > 0 && b.left < mid && b.right > mid && b.top < c.bottom;
   setMuzzleY(blocks ? -(((b.top - 22 - c.top) / c.height) * 2 - 1) : -0.88);
+  // Targets stay clear of the buttons, and of the muzzle poking up over them.
+  if (b.height > 0) {
+    const ndcY = (px: number) => -(((px - c.top) / c.height) * 2 - 1);
+    const ndcX = (px: number) => ((px - c.left) / c.width) * 2 - 1;
+    setFrameFloor(ndcY(b.top - (blocks ? 44 : 12)), blocks ? -1 : ndcX(b.left - 12));
+  }
 }
 const titleScreen = $('title-screen');
 const pauseScreen = $('pause-screen');
@@ -3519,6 +3535,49 @@ void boot();
   wake: wakeAll,
   camera,
   framingInfo,
+  /** Each live target's screen spot (-1..1), and whether scenery stands between it and the camera. */
+  sightLines() {
+    const ray = new THREE.Raycaster();
+    const own = new Set<THREE.Object3D>();
+    for (const b of blocks) b.mesh.traverse((o) => own.add(o));
+    for (const st of steels) st.mesh.traverse((o) => own.add(o));
+    const out: { kind: string; ndc: [number, number]; box: number[]; at: number[]; hidden: string | null; far: boolean }[] = [];
+    const items = [
+      ...blocks.filter((b) => !b.dead && isTarget(b)).map((b) => ({ kind: b.kind as string, mesh: b.mesh as THREE.Object3D, far: false })),
+      ...steels.filter((st) => !st.down).map((st) => ({ kind: 'steel', mesh: st.mesh as THREE.Object3D, far: !!st.far })),
+    ];
+    for (const it of items) {
+      const bb = new THREE.Box3().setFromObject(it.mesh);
+      const c = bb.getCenter(new THREE.Vector3());
+      const p = c.clone().project(camera);
+      const box = [9, 9, -9, -9];
+      for (let i = 0; i < 8; i++) {
+        const q = new THREE.Vector3(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).project(camera);
+        box[0] = Math.min(box[0], q.x); box[1] = Math.min(box[1], q.y); box[2] = Math.max(box[2], q.x); box[3] = Math.max(box[3], q.y);
+      }
+      const dir = c.clone().sub(camera.position);
+      const dist = dir.length();
+      ray.set(camera.position, dir.normalize());
+      ray.far = dist - 0.3;
+      ray.camera = camera;
+      let hidden: string | null = null;
+      for (const h of ray.intersectObjects(scene.children, true)) {
+        if (own.has(h.object) || !(h.object as THREE.Mesh).isMesh) continue;
+        let shown = true;
+        h.object.traverseAncestors((a) => (shown &&= a.visible));
+        if (!shown || !h.object.visible) continue;
+        let o: THREE.Object3D | null = h.object;
+        let name = '';
+        while (o && !name) { name = o.name; o = o.parent; }
+        const m = (h.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        const g = (h.object as THREE.Mesh).geometry;
+        hidden = (name || g?.type || 'mesh') + ' #' + (m?.color?.getHexString?.() ?? '?') + ' at ' + h.point.toArray().map((n) => n.toFixed(1)).join(',') + ' @' + h.distance.toFixed(1) + '/' + dist.toFixed(1);
+        break;
+      }
+      out.push({ kind: it.kind, ndc: [+p.x.toFixed(3), +p.y.toFixed(3)], box: box.map((n) => +n.toFixed(3)), at: c.toArray().map((n) => +n.toFixed(2)), hidden, far: it.far });
+    }
+    return out;
+  },
   /** Highest rock top and where rounds leave the muzzle, once the camera has settled. */
   heights() {
     return { top: Math.max(...rubbleTops.map((t) => t.y)), muzzle: gunMuzzle().y };

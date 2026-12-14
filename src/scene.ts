@@ -178,10 +178,21 @@ function spread(dolly: number, extra: number, aim = 0) {
   }
   return { side, top, bottom };
 }
+// Where the booster buttons start (screen -1..1): nothing may sit lower than their top.
+// `left`: their left edge, so on a wide screen where they hug the corner only a layout
+// that reaches over to them has to clear them.
+let floor = { y: -1, left: -1 };
+/** Tell the framing where the booster buttons are, measured on the real screen. */
+export function setFrameFloor(y: number, left: number) {
+  if (Math.abs(y - floor.y) < 0.01 && Math.abs(left - floor.left) < 0.01) return;
+  floor = { y, left };
+  updateFraming();
+}
 let fitAim = 0;
 function fits(dolly: number, extra: number) {
   // Find the aim that centers the layout in the band, then see if it fits.
-  const bottom = upright() ? FRAME_BOTTOM_UPRIGHT : FRAME_BOTTOM;
+  let bottom = upright() ? FRAME_BOTTOM_UPRIGHT : FRAME_BOTTOM;
+  if (floor.left <= 0 || spread(dolly, extra, 0).side > floor.left) bottom = Math.max(bottom, floor.y);
   const side = upright() ? 0.95 : FRAME_SIDE;
   const mid = (FRAME_TOP + bottom) / 2;
   const b = frameBox!;
@@ -437,6 +448,28 @@ sun.position.set(160, 125, -1530);
 scene.add(sun);
 
 // Banded cliffs with a dusting of snow on top
+/** Backdrop pieces (mesas, trees, cacti, the snowman) that can step aside for a sight line. */
+const scenery: { obj: THREE.Object3D; sphere: THREE.Sphere | null }[] = [];
+function backdrop(obj: THREE.Object3D) {
+  scenery.push({ obj, sphere: null });
+}
+const segP = new THREE.Vector3();
+/** Hide any backdrop piece that stands between the rifle and a far target, and bring
+ *  back the rest. Call with no targets to show everything. */
+export function clearSightLines(eye: THREE.Vector3, targets: THREE.Vector3[]) {
+  for (const s of scenery) {
+    if (!s.sphere) s.sphere = new THREE.Box3().setFromObject(s.obj).getBoundingSphere(new THREE.Sphere());
+    const sp = s.sphere;
+    let blocks = false;
+    for (const t of targets) {
+      const line = new THREE.Line3(eye, t);
+      line.closestPointToPoint(sp.center, true, segP);
+      // A bounding sphere is generous for tall, thin shapes, so allow a bit of overlap.
+      if (segP.distanceTo(sp.center) < sp.radius * 0.85 + 0.6) blocks = true;
+    }
+    s.obj.visible = !blocks;
+  }
+}
 const mesaMaps = new Map<string, THREE.Texture>();
 const mesaSnow = new THREE.MeshLambertMaterial({ color: '#fdf6ff', flatShading: true });
 function mesa(x: number, z: number, w: number, h: number, color: string) {
@@ -457,6 +490,7 @@ function mesa(x: number, z: number, w: number, h: number, color: string) {
   rim.position.y = h / 2 - h * 0.03;
   m.add(rim);
   scene.add(m);
+  backdrop(m);
 }
 const mesaRnd = (() => {
   let s = 11;
@@ -565,6 +599,7 @@ function tumbleweedSnowman(x: number, z: number, rotY: number) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   scene.add(g);
+  backdrop(g);
 }
 
 /** A cartoon Christmas tree: smooth stacked tiers, wrapped in lights, star on top. */
@@ -600,6 +635,7 @@ function tumbleweedTree(x: number, z: number, scale: number) {
   g.position.set(x, 0, z);
   g.scale.setScalar(scale);
   scene.add(g);
+  backdrop(g);
 }
 
 const starMeshes: THREE.Mesh[] = [];
@@ -754,6 +790,7 @@ function cactus(x: number, z: number, s: number) {
   g.position.set(x, 0, z);
   g.scale.setScalar(s);
   scene.add(g);
+  backdrop(g);
 }
 cactus(-9, -8, 1.2);
 cactus(10, -20, 1.4);
