@@ -21,6 +21,8 @@ import {
   fireball,
   makeBallMesh,
   makeBlockMesh,
+  setXmas,
+  xmasOn,
   makeChunkMesh,
   roofPoints,
   pick,
@@ -145,6 +147,7 @@ const PROPS: Record<BlockKind, Props> = {
   log: { density: 1.1, friction: 0.9, restitution: 0.04 },
   beam: { density: 2.4, friction: 0.7, restitution: 0 },
   ice: { density: 0.9, friction: 0.02, restitution: 0.05 },
+  grump: { density: 0.5, friction: 0.9, restitution: 0.05 },
   // Light for its size and standing on a narrow edge: one good hit tips it over.
   tall: { density: 0.6, friction: 0.9, restitution: 0.02 },
 };
@@ -170,11 +173,14 @@ const HIT_MAT: Record<BlockKind, HitMaterial> = {
   log: 'wood',
   beam: 'concrete',
   tall: 'adobe',
+  grump: 'grump',
 };
 // Pieces that break apart when a ball hits them.
 const BREAKS: Partial<Record<BlockKind, { impact: number; how: 'shatter' | 'poof' }>> = {
   glass: { impact: 4.5, how: 'shatter' },
   snowball: { impact: 6, how: 'poof' },
+  // A Grumpkin goes poof at the first good knock
+  grump: { impact: 2.5, how: 'poof' },
 };
 
 
@@ -200,6 +206,7 @@ const TOUGHNESS: Record<BlockKind, number> = {
   weight: Infinity,
   // Ice never breaks from a shot: it skates away instead. Knock it off the rock.
   ice: 99,
+  grump: 1,
   log: 7,
   beam: 16,
   tall: 6,
@@ -427,7 +434,7 @@ function v3(b: RAPIER.RigidBody) {
   return new THREE.Vector3(t.x, t.y, t.z);
 }
 
-function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h: number, d: number) {
+function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h: number, d: number, variant = 0) {
   const p = PROPS[kind];
   const body = world.createRigidBody(
     // Tumbleweeds get rolling drag, or one nudged on top of a stack would roll off by itself.
@@ -450,7 +457,7 @@ function addBlock(kind: BlockKind, x: number, y: number, z: number, w: number, h
   shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
   shape.setCollisionGroups(BLOCK_GROUPS);
   const collider = world.createCollider(shape, body);
-  const mesh = makeBlockMesh(kind, w, h, d);
+  const mesh = makeBlockMesh(kind, w, h, d, variant);
   mesh.position.set(x, y, z);
   const b: Block = { body, mesh, kind, dead: false, prevSpeed: 0, spawn: new THREE.Vector3(x, y, z), lastSound: 0, damage: 0, prevVy: 0 };
   blocks.push(b);
@@ -1010,6 +1017,53 @@ function settleQuietly(lowestTop: number) {
   // Rope bridges stay awake: a slept slat lets whatever stands on it drop straight through.
 }
 
+// Kid mode: Grumpkins up on the highest free tops, each one busy stealing Christmas.
+const GRUMP = { w: 0.72, h: 1.15, d: 0.55 };
+const GRUMP_LEDGE = 1.3;
+const GRUMP_STANDS = new Set<BlockKind>(['crate', 'stone', 'glass', 'barrel', 'tnt', 'plank', 'ice']);
+function addGrumps(index: number, front: Top[]) {
+  type Spot = { x: number; y: number; z: number };
+  const boxes = blocks.map((b) => {
+    const [w, h, d] = b.mesh.userData.size as number[];
+    return { b, x: b.spawn.x, y: b.spawn.y, z: b.spawn.z, w, h, d };
+  });
+  const cols = new Map<number, Spot>();
+  for (const c of boxes) {
+    if (!GRUMP_STANDS.has(c.b.kind) || bridgeLoads.has(c.b) || c.w < 0.6 || c.d < 0.5) continue;
+    const top = c.y + c.h / 2;
+    // Room to stand: nothing in the way above
+    const blocked = boxes.some(
+      (o) =>
+        o !== c &&
+        Math.abs(o.x - c.x) < o.w / 2 + GRUMP.w / 2 - 0.02 &&
+        Math.abs(o.z - c.z) < o.d / 2 + GRUMP.d / 2 - 0.02 &&
+        o.y + o.h / 2 > top + 0.05 &&
+        o.y - o.h / 2 < top + GRUMP.h + 0.1,
+    );
+    if (blocked) continue;
+    const key = Math.round(c.x * 2);
+    const was = cols.get(key);
+    if (!was || top > was.y + 0.05 || (Math.abs(top - was.y) <= 0.05 && c.z > was.z)) cols.set(key, { x: c.x, y: top, z: c.z });
+  }
+  const want = Math.min(3 + Math.floor(index / 8), 6);
+  const ups = [...cols.values()].sort((a, b) => a.x - b.x);
+  const picked: Spot[] = [];
+  const nUp = Math.min(ups.length, want);
+  for (let i = 0; i < nUp; i++) picked.push(ups[nUp === 1 ? 0 : Math.round((i * (ups.length - 1)) / (nUp - 1))]);
+  // Not enough room up top: the rest stand on the ledge out front.
+  const ground: Spot[] = [];
+  for (const t of front) {
+    const n = Math.floor((t.w - 0.8) / 1.05) + 1;
+    for (let i = 0; i < n; i++) ground.push({ x: t.x - ((n - 1) * 1.05) / 2 + i * 1.05, y: t.y, z: t.z + t.d / 2 + GRUMP_LEDGE / 2 - 0.05 });
+  }
+  ground.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
+  for (const g of ground) {
+    if (picked.length >= Math.max(want, 3) || (picked.length >= 3 && nUp >= 2)) break;
+    picked.push(g);
+  }
+  picked.forEach((sp, i) => addBlock('grump', sp.x, sp.y + GRUMP.h / 2 + 0.005, sp.z, GRUMP.w, GRUMP.h, GRUMP.d, index * 3 + i));
+}
+
 function buildLevel(index: number) {
   clearWorld();
   const def = getLevel(index);
@@ -1024,13 +1078,18 @@ function buildLevel(index: number) {
   ];
   const { plats, bridges } = arrange(given, def.bridges ?? []);
   const tops = plats.map(platformTop);
-  setRock(tops);
-  for (const t of tops) {
+  // Kid mode: the front rocks get a ledge out front where Grumpkins can stand.
+  const frontZ = Math.max(...tops.filter((t) => !t.yards).map((t) => t.z), -Infinity);
+  const rockTops = saveData.kidMode
+    ? tops.map((t) => (!t.yards && t.z > frontZ - 0.1 ? { ...t, z: t.z + GRUMP_LEDGE / 2, d: t.d + GRUMP_LEDGE } : t))
+    : tops;
+  setRock(rockTops);
+  for (const t of rockTops) {
     const rb = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.y - 0.3, t.z));
     world.createCollider(RAPIER.ColliderDesc.cuboid(t.w / 2, 0.3, t.d / 2).setFriction(0.9), rb);
     rockBodies.push(rb);
   }
-  const nearTops = tops.filter((t) => !t.yards);
+  const nearTops = rockTops.filter((t) => !t.yards);
   // Anything this far under the lowest rock top is off it, even if it's wedged against the
   // rock's side where no shot can reach it.
   fallY = nearTops.length ? Math.min(...nearTops.map((t) => t.y)) - 0.5 : -1;
@@ -1041,6 +1100,7 @@ function buildLevel(index: number) {
     for (const sd of p.steel ?? []) buildSteel(tops[i], sd, !!(p.far || p.yards));
   });
   for (const br of bridges) buildBridge(tops[br.a], tops[br.b], br, rockBodies[br.a], rockBodies[br.b]);
+  if (saveData.kidMode) addGrumps(index, tops.filter((t) => !t.yards && t.z > frontZ - 0.1));
 
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
   settleQuietly(nearTops.length ? Math.min(...nearTops.map((t) => t.y)) : -1);
@@ -1719,6 +1779,7 @@ const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolea
   roof: { colors: ['#a9b0b6', '#9b7b55'] },
   log: { colors: ['#8a5a2b', '#e8b878'] },
   tall: { rocky: true, colors: ['#a4472f', '#9a3f2a', '#b8ab98'] },
+  grump: { rocky: true, colors: ['#6dbb3c', '#3f7d24', '#d62839'] },
   beam: { rocky: true, colors: ['#b9b4ab', '#8f8a82'] },
   house: { colors: ['#f3e6cf', '#c1502e'] },
   office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
@@ -2770,6 +2831,7 @@ boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
   });
 });
 
+let grumpTold = false;
 function startLevel() {
   buildLevel(levelIndex);
   phase = 'playing';
@@ -2782,7 +2844,9 @@ function startLevel() {
   const def = getLevel(levelIndex);
   const sp = def.star;
   shotproofTold = false;
-  showTip(def.tip ?? null);
+  const tellGrumps = saveData.kidMode && !grumpTold && !def.tip;
+  if (tellGrumps) grumpTold = true;
+  showTip(def.tip ?? (tellGrumps ? 'Knock the Grumpkins off before they steal Christmas!' : null));
   if (def.name) {
     toast(def.name);
     return;
@@ -3031,6 +3095,13 @@ const gateInput = $<HTMLInputElement>('gate-input');
 let gateAnswer = 0;
 
 function refreshKidMode() {
+  const was = xmasOn;
+  setXmas(saveData.kidMode);
+  document.documentElement.classList.toggle('xmas', saveData.kidMode);
+  ($('tagline') as HTMLElement).textContent = saveData.kidMode ? 'Stop the Grumpkins!' : 'High Desert';
+  // Switched mid-level before a shot: rebuild it in the new look, Grumpkins and all.
+  // On the title screen the level behind it gets rebuilt too.
+  if (was !== xmasOn && (phase === 'title' || (phase === 'playing' && shotsFired === 0))) buildLevel(levelIndex);
   kidBtn.textContent = `KID MODE: ${saveData.kidMode ? 'ON' : 'OFF'}`;
   $('title-kid-btn').textContent = kidBtn.textContent;
   show($('kid-badge'), saveData.kidMode);
@@ -3293,7 +3364,7 @@ function step(dt: number, realDt = dt) {
         saveData.coins += ONE_SHOT_BONUS;
         callout('ONE SHOT CLEAR!', `+${ONE_SHOT_BONUS}`, null);
         updateHud();
-      } else toast('NAILED IT!');
+      } else toast(saveData.kidMode ? 'CHRISTMAS SAVED!' : 'NAILED IT!');
     }
     if (winTimer >= 0) {
       winTimer -= dt;

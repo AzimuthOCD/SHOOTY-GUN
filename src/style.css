@@ -11,7 +11,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  /* Night sky above, desert sand below: if any sliver of page ever shows past the game,
+  /* Blue sky above, desert dirt below: if any sliver of page ever shows past the game,
      it matches what's next to it. The solid color matters most: run from the home screen,
      iOS fills a strip along the bottom, outside the page, with it (white if unset). */
   background: #c9ad85 linear-gradient(#2f6db3 0 55%, #c9ad85 55%);
@@ -20,6 +20,12 @@ body {
   overscroll-behavior: none;
   touch-action: none;
 }
+/* Kid mode is Christmas Eve: dusk sky over snow */
+html.xmas,
+html.xmas body {
+  background: #f3f6fb linear-gradient(#16163f 0 55%, #f3f6fb 55%);
+}
+
 
 /* The game view keeps one shape on every screen (iPad landscape, 10:7), so the rifle always
    sits in the same spot just off the bottom edge. Other screens get bars around it. */

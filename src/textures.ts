@@ -789,3 +789,172 @@ export function dirtTopTexture() {
     }
   });
 }
+
+// ---------------------------------------------------------------- kid mode: Christmas
+
+function snowflake(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.save();
+  g.translate(x, y);
+  g.lineWidth = r * 0.22;
+  g.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    g.rotate(Math.PI / 3);
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, r);
+    g.moveTo(0, r * 0.55);
+    g.lineTo(r * 0.25, r * 0.8);
+    g.moveTo(0, r * 0.55);
+    g.lineTo(-r * 0.25, r * 0.8);
+    g.stroke();
+  }
+  g.restore();
+}
+
+function star5(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 ? r * 0.45 : r;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.fill();
+}
+
+/** Wrapped presents. Each wrap is a paper colour, a pattern and a ribbon colour. */
+const WRAPS = [
+  { paper: '#d62839', dots: '#ffd6dc', ribbon: '#2fb36d' },
+  { paper: '#1f9d55', dots: '#e8fff0', ribbon: '#e5383b' },
+  { paper: '#2f6fd6', dots: '#ffd23f', ribbon: '#e5383b' },
+  { paper: '#f5f0e6', dots: '#e5383b', ribbon: '#d62839' },
+  { paper: '#d62839', dots: '#1f6b3a', ribbon: '#ffd23f' },
+];
+
+export function giftTextures() {
+  return WRAPS.map((w, i) =>
+    canvasTex(128, (g, s) => {
+      const base = g.createLinearGradient(0, 0, s, s);
+      base.addColorStop(0, w.paper);
+      base.addColorStop(1, shade(w.paper, -0.12));
+      g.fillStyle = base;
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = w.dots;
+      g.strokeStyle = w.dots;
+      if (i === 0) {
+        // Polka dots
+        for (let y = 10; y < s; y += 20)
+          for (let x = (y / 20) % 2 ? 20 : 10; x < s; x += 20) {
+            g.beginPath();
+            g.arc(x, y, 3.5, 0, Math.PI * 2);
+            g.fill();
+          }
+      } else if (i === 1) {
+        // Snowflakes
+        for (const [x, y, r] of [[22, 24, 9], [96, 30, 7], [30, 100, 7], [102, 98, 9], [64, 64, 5]] as const) snowflake(g, x, y, r);
+      } else if (i === 2) {
+        // Gold stars
+        for (let y = 14; y < s; y += 28)
+          for (let x = (y / 28) % 2 ? 28 : 14; x < s; x += 28) star5(g, x, y, 6);
+      } else if (i === 3) {
+        // Candy stripes
+        g.lineWidth = 7;
+        for (let k = -s; k < s * 2; k += 22) {
+          g.beginPath();
+          g.moveTo(k, 0);
+          g.lineTo(k + s, s);
+          g.stroke();
+        }
+      } else {
+        // Plaid
+        g.globalAlpha = 0.35;
+        for (let k = 8; k < s; k += 24) {
+          g.fillRect(k, 0, 8, s);
+          g.fillRect(0, k, s, 8);
+        }
+        g.globalAlpha = 0.6;
+        g.fillStyle = '#8e3a74';
+        for (let k = 18; k < s; k += 24) {
+          g.fillRect(k, 0, 2, s);
+          g.fillRect(0, k, s, 2);
+        }
+        g.globalAlpha = 1;
+      }
+      // Ribbon cross with a shadow and a shine
+      g.fillStyle = 'rgba(40,10,40,0.25)';
+      g.fillRect(s / 2 - 13, 0, 26, s);
+      g.fillRect(0, s / 2 - 13, s, 26);
+      g.fillStyle = w.ribbon;
+      g.fillRect(s / 2 - 11, 0, 22, s);
+      g.fillRect(0, s / 2 - 11, s, 22);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(s / 2 - 9, 0, 4, s);
+      g.fillRect(0, s / 2 - 9, s, 4);
+      g.fillStyle = 'rgba(0,0,0,0.15)';
+      g.fillRect(s / 2 + 6, 0, 3, s);
+      g.fillRect(0, s / 2 + 6, s, 3);
+      grain(g, s);
+      bevel(g, s);
+      border(g, s, '#3b1f4f', 4);
+    }),
+  );
+}
+
+/** Lighten (+) or darken (-) a hex colour. */
+function shade(hex: string, k: number) {
+  const c = new THREE.Color(hex);
+  return '#' + (k < 0 ? c.lerp(new THREE.Color('#000000'), -k) : c.lerp(new THREE.Color('#ffffff'), k)).getHexString();
+}
+
+export const RIBBON_COLORS = WRAPS.map((w) => w.ribbon);
+export const PAPER_COLORS = WRAPS.map((w) => w.paper);
+
+/** Snowy ground: drifts of white with a little desert dirt showing through. */
+export function snowSandTexture() {
+  return canvasTex(
+    256,
+    (g, s) => {
+      g.fillStyle = '#f3f6fb';
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = 'rgba(196,165,122,0.35)';
+        g.beginPath();
+        g.ellipse(Math.random() * s, Math.random() * s, 4 + Math.random() * 14, 2 + Math.random() * 6, Math.random() * 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let y = 4; y < s; y += 11) {
+        g.strokeStyle = Math.random() < 0.5 ? 'rgba(180,200,235,0.45)' : 'rgba(255,255,255,0.7)';
+        g.lineWidth = 2;
+        g.beginPath();
+        for (let x = 0; x <= s; x += 8) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 3);
+        g.stroke();
+      }
+      for (let i = 0; i < 700; i++) {
+        g.fillStyle = Math.random() < 0.5 ? 'rgba(170,190,230,0.35)' : 'rgba(255,255,255,0.8)';
+        g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+      }
+    },
+    40,
+  );
+}
+
+/** Christmas Eve over the desert: deep blue up top, pink and orange at the horizon. */
+export function duskSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#16163f');
+  grad.addColorStop(0.35, '#3a2a78');
+  grad.addColorStop(0.62, '#a8458f');
+  grad.addColorStop(0.82, '#ff7f5a');
+  grad.addColorStop(1, '#ffb86b');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+

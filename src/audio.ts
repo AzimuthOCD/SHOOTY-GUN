@@ -142,6 +142,7 @@ export type HitMaterial =
   | 'stone'
   | 'glass'
   | 'brush'
+  | 'grump'
   | 'metal'
   | 'concrete'
   | 'drywall'
@@ -214,6 +215,11 @@ export const sfx = {
         tone(vary(3100, 0.05), 3050, 0.18, 'sine', 0.12 * v, 0, 0.5);
         tone(vary(4700, 0.05), 4600, 0.12, 'sine', 0.07 * v, 0, 0.5);
         hiss(0.02, 'highpass', 6000, 5000, 0.7, 0.2 * v);
+        break;
+      case 'grump': // a Grumpkin gets bonked: a grumbly "hmph!"
+        tone(vary(210, 0.12), 120, 0.22, 'sawtooth', 0.09 * v);
+        tone(vary(140, 0.1), 95, 0.25, 'triangle', 0.18 * v, 0.03);
+        hiss(0.12, 'lowpass', vary(900), 300, 1, 0.25 * v);
         break;
       case 'brush': // a dry tumbleweed: soft twiggy crunch
         hiss(0.12, 'lowpass', vary(900), 250, 0.7, 0.4 * v);
