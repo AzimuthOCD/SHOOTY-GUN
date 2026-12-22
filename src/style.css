@@ -1556,3 +1556,6 @@ html.mq-w430 .tip {
   bottom: calc(env(safe-area-inset-bottom) + 112px);
   transform-origin: 50% 100%;
 }
+
+/* "CHRISTMAS SAVED!" wraps to two lines on a phone */
+.win-title { text-align: center; }
