@@ -1559,3 +1559,203 @@ html.mq-w430 .tip {
 
 /* "CHRISTMAS SAVED!" wraps to two lines on a phone */
 .win-title { text-align: center; }
+
+/* ---------------------------------------------------------------- kid mode counter and speech */
+.grump-pill {
+  padding-left: 8px;
+}
+.grump-face {
+  width: 38px;
+  height: 38px;
+  margin: -4px 0;
+}
+.bubble {
+  position: fixed;
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 6px 14px;
+  font-size: 24px;
+  color: #3b1f4f;
+  background: #fff;
+  border: 4px solid #3b1f4f;
+  border-radius: 18px;
+  transform: translate(-50%, -100%) scale(var(--ui-s, 1));
+  animation: bubble 1.3s ease-out forwards;
+}
+@keyframes bubble {
+  0% { opacity: 0; scale: 0.4; }
+  12% { opacity: 1; scale: 1.1; }
+  20% { scale: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+html.mq-w600 .bubble {
+  font-size: 18px;
+  padding: 4px 10px;
+  border-width: 3px;
+}
+html.mq-w430 .grump-face {
+  width: 28px;
+  height: 28px;
+}
+
+/* ---------------------------------------------------------------- shop */
+.btn-row {
+  display: flex;
+  gap: 14px;
+}
+.btn-row .big-btn {
+  min-width: 0;
+  width: auto;
+}
+.shop-list {
+  width: min(760px, 94%);
+  margin: 0 auto;
+}
+.shop-list h3 {
+  margin: 14px 0 10px;
+  font-weight: normal;
+  font-size: 26px;
+  color: #fff7f2;
+  -webkit-text-stroke: 4px #3b1f4f;
+  paint-order: stroke fill;
+}
+.shop-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+.shop-item {
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 4px 10px;
+  color: #3b1f4f;
+  background: #fff7e8;
+  border: 4px solid #3b1f4f;
+  border-radius: 20px;
+  box-shadow: 0 5px 0 #3b1f4f;
+  cursor: pointer;
+}
+.shop-item:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #3b1f4f;
+}
+.shop-item.on {
+  background: #c9ffd6;
+}
+.shop-item.wanted {
+  background: #ffe066;
+}
+.shop-item.poor .shop-tag {
+  background: #d9d0de;
+}
+.shop-name {
+  font-size: 17px;
+  line-height: 1.05;
+  text-align: center;
+}
+.shop-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 18px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: #ffd23f;
+}
+.shop-item.on .shop-tag,
+.shop-item.wanted .shop-tag {
+  background: #22c55e;
+  color: #fff;
+  -webkit-text-stroke: 2px #3b1f4f;
+  paint-order: stroke fill;
+}
+.shop-tag .coin {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+.swatch {
+  width: 56px;
+  height: 56px;
+  border: 4px solid #3b1f4f;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffffb0, transparent 45%), var(--c);
+}
+.swatch.trail {
+  height: 20px;
+  margin: 18px 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fff0, var(--c) 45%, #fff);
+}
+.swatch.trail.rainbow {
+  background: linear-gradient(90deg, #ff4f5e, #ffd23f, #3ee07c, #4fb3ff, #c77dff);
+}
+.swatch.gun {
+  height: 22px;
+  margin: 17px 0;
+  border-radius: 6px 3px 3px 6px;
+  background: linear-gradient(#ffffff70, transparent 45%), var(--c);
+}
+html.mq-w600 .shop-row {
+  gap: 6px;
+}
+html.mq-w600 .shop-item {
+  border-width: 3px;
+  border-radius: 14px;
+  padding: 10px 1px 8px;
+}
+html.mq-w600 .shop-name {
+  font-size: 12px;
+}
+html.mq-w600 .shop-tag {
+  font-size: 14px;
+  padding: 2px 7px;
+}
+html.mq-w600 .swatch {
+  width: 40px;
+  height: 40px;
+  border-width: 3px;
+}
+html.mq-w600 .swatch.trail,
+html.mq-w600 .swatch.gun {
+  height: 16px;
+  margin: 12px 0;
+}
+.map-tag.boss {
+  background: #1fb8ac;
+}
+
+/* Eight buttons on the pause card: pair them up on phones. */
+html.mq-w600 #pause-screen .card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 10px;
+}
+html.mq-w600 #pause-screen .card h2,
+html.mq-w600 #resume-btn,
+html.mq-w600 #kid-btn {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  text-align: center;
+}
+html.mq-w600 #pause-screen .big-btn {
+  font-size: 19px;
+  padding: 12px 6px;
+  white-space: nowrap;
+}
+html.mq-w600 #pause-screen #resume-btn {
+  font-size: 28px;
+}
+html.mq-h800 #home-btn {
+  grid-column: auto;
+}
+/* The PLAY button pulses: leave it room on an upright phone. */
+html.mq-w600 #play-btn {
+  width: 84%;
+}

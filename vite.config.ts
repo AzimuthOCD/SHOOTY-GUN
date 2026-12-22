@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 // Each build gets an id (the commit on GitHub, a timestamp locally). It's baked
@@ -15,6 +16,19 @@ export default defineConfig({
       name: 'version-json',
       generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID }) });
+      },
+    },
+    {
+      // The offline copy: a service worker that knows every file in this build.
+      name: 'offline',
+      apply: 'build',
+      generateBundle: {
+        order: 'post',
+        handler(_, bundle) {
+          const files = ['./', ...Object.keys(bundle), ...readdirSync('public')].filter((f) => !/\.(woff|map)$|^version\.json$|^index\.html$/.test(f));
+          const source = readFileSync('src/sw.js', 'utf8').replace('__BUILD__', JSON.stringify(BUILD_ID)).replace('__FILES__', JSON.stringify(files));
+          this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+        },
       },
     },
   ],

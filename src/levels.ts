@@ -571,3 +571,19 @@ function tower(rnd: () => number, cols: number, height: number): string[] {
 export function getLevel(index: number): LevelDef {
   return index < LEVELS.length ? LEVELS[index] : generateLevel(index);
 }
+
+/** The fewest shots it took to clear each hand-made level (1 to 54), measured by playing every one
+ *  three ways without boosters. Block counts turned out to be a poor guess at how hard a level is.
+ *  Changed a layout? Measure it again. Puzzles set their own ammo and ignore these. */
+const FEWEST = [
+  7, 9, 10, 9, 7, 4, 10, 11, 7, 16, 8, 8, 2, 7, 9, 4, 7, 9, 9, 11, 7, 11, 11, 9, 8, 10, 13,
+  12, 15, 8, 11, 6, 11, 8, 12, 16, 8, 14, 21, 10, 3, 19, 9, 14, 15, 9, 4, 8, 10, 15, 16, 13, 9, 13,
+];
+/** Ammo and par from those measurements: roomy while you learn, then a shot or two to spare. */
+export function shotBudget(index: number): { ammo: number; par: number } | null {
+  const best = FEWEST[index];
+  if (!best) return null;
+  const spare = index < 2 ? 5 : index < 5 ? 3 : index < 10 ? 2 : 1;
+  const ammo = Math.max(6, Math.ceil(best * 1.2) + spare);
+  return { ammo, par: Math.min(best + (index < 10 ? 2 : 1), ammo - 1) };
+}

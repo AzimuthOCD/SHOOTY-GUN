@@ -56,7 +56,7 @@ the title screen.
 | Bomb    | Next ball explodes on impact             |
 | Rapid   | 6 seconds of free auto-fire, hold to shoot |
 
-You start with 2 of each. When one runs out, tap it to buy another for 40 coins.
+You start with 2 of each. When one runs out, tap it twice to buy another for 40 coins.
 
 ## Code map
 
@@ -92,3 +92,16 @@ shootyGun.shootAt(0, 5, -13.5) // fire at a world point
 
 `.github/workflows/deploy.yml` builds and publishes to GitHub Pages on every
 push to `main`. Turn it on once under Settings > Pages > Source: GitHub Actions.
+
+## Kid mode
+
+Christmas Eve in the desert, with unlimited ammo and boosters. Bonk every Grumpkin to win; the blocks
+can stay. They hop, duck, tease and steal presents, and every tenth level has a boss with a crown.
+Kid mode keeps its own level, stars, coins and shop items.
+
+## Shop, music and offline
+
+- Coins buy looks for the ball, its trail and the rifle (`src/shop.ts`). None of it changes a shot.
+- Music is synthesized (`src/music.ts`): an original desert tune, and public domain carols in kid mode.
+- After one visit online the game opens without internet (`src/sw.js`, filled in by `vite.config.ts`).
+- Ammo and par for levels 1 to 54 come from measured shot counts (`FEWEST` in `src/levels.ts`).

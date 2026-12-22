@@ -1,9 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import '@fontsource/lilita-one/latin-400.css';
 import './style.css';
 import './fitui';
-import { type HitMaterial, sfx, setSoundEnabled, unlockAudio } from './audio';
-import { getLevel as getLevelDef, countTargets, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
+import { type HitMaterial, sfx, setSoundEnabled, sleepAudio, unlockAudio } from './audio';
+import { musicInfo, setMusic, setMusicQuiet, setMusicTheme } from './music';
+import { SHOP, skinColor, type ShopItem } from './shop';
+import { getLevel as getLevelDef, countTargets, shotBudget, type LevelDef, type Structure, type Platform, type Bridge, type SteelDef } from './levels';
 import {
   BLOCK_COLORS,
   GUN_PIVOT,
@@ -22,7 +25,10 @@ import {
   makeBallMesh,
   makeBlockMesh,
   setXmas,
-  xmasOn,
+  setSkins,
+  BOSS_POSE,
+  poseGrump,
+  giveLoot,
   makeChunkMesh,
   roofPoints,
   pick,
@@ -81,7 +87,7 @@ import {
   SCOPE_MAX,
   updateEffects,
 } from './scene';
-import { type BoosterId, load, save } from './storage';
+import { type BoosterId, load, save, switchMode } from './storage';
 import { BUILD_ID, latestBuild, reloadInto } from './update';
 
 // ---------------------------------------------------------------- tuning
@@ -256,6 +262,8 @@ interface Block {
   /** Weights: their motion before the last step, so a cannonball's shove can be undone. */
   prevVel?: THREE.Vector3;
   prevAng?: THREE.Vector3;
+  /** Only on Grumpkins: what this one's up to. */
+  grump?: GrumpBrain;
 }
 
 interface Ball {
@@ -304,6 +312,7 @@ type Phase = 'loading' | 'title' | 'playing' | 'paused' | 'won' | 'lost';
 
 const saveData = load();
 setSoundEnabled(saveData.sound);
+setMusic(saveData.music);
 
 let world: RAPIER.World;
 let events: RAPIER.EventQueue;
@@ -335,7 +344,6 @@ interface Top {
 let phase: Phase = 'loading';
 let levelIndex = saveData.level;
 let ammo = 0;
-let startAmmo = 0;
 /** Shots a sharp player needs. Stars are your shot count against it. */
 let par = 0;
 let shotsFired = 0;
@@ -508,6 +516,9 @@ function buildStructure(o: Top, st: Structure) {
 }
 
 function clearWorld() {
+  grumpFront = [];
+  grumpTotal = grumpGone = grumpQueue = 0;
+  bubbleEl.classList.add('hidden');
   bridgeLoads.clear();
   shot = null;
   endKillCam();
@@ -1017,51 +1028,391 @@ function settleQuietly(lowestTop: number) {
   // Rope bridges stay awake: a slept slat lets whatever stands on it drop straight through.
 }
 
-// Kid mode: Grumpkins up on the highest free tops, each one busy stealing Christmas.
+// ---------------------------------------------------------------- Grumpkins (kid mode)
+// Busy stealing Christmas up on the highest free tops. They're the whole job in kid mode: bonk
+// the last one and the level's done. They hop about, duck, tease you when you miss, and now and
+// then one makes off with a present. A few more come out as you knock them off, and every tenth
+// level has a big one with a crown.
 const GRUMP = { w: 0.92, h: 1.5, d: 0.7 };
+const BOSS = { w: 1.5, h: 2.5, d: 1.1, hits: 6, coins: 20 };
 const GRUMP_LEDGE = 1.3;
 const GRUMP_STANDS = new Set<BlockKind>(['crate', 'stone', 'glass', 'barrel', 'tnt', 'plank', 'ice']);
-function addGrumps(index: number, front: Top[]) {
-  type Spot = { x: number; y: number; z: number };
-  const boxes = blocks.map((b) => {
-    const [w, h, d] = b.mesh.userData.size as number[];
-    return { b, x: b.spawn.x, y: b.spawn.y, z: b.spawn.z, w, h, d };
-  });
+/** On the hop, only cannonballs can touch them. */
+const HOP_GROUPS = (0x0008 << 16) | 0x0002;
+const DUCK = 0.6;
+
+type Spot = { x: number; y: number; z: number };
+interface GrumpBrain {
+  mode: 'idle' | 'hop' | 'duck' | 'taunt' | 'flee';
+  t: number;
+  dur: number;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  arc: number;
+  /** Seconds till it thinks of something to do. */
+  next: number;
+  boss: boolean;
+  hits: number;
+  hurt: number;
+}
+let grumpFront: Top[] = [];
+let grumpTotal = 0;
+let grumpGone = 0;
+/** Still to come out. */
+let grumpQueue = 0;
+let grumpWait = 0;
+let grumpStole = false;
+let grumpSeed = 0;
+let teased = 0;
+let teasedShot: Shot | null = null;
+/** Tests that need them to stand still turn this off. */
+let grumpsLively = true;
+const pickOne = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
+const standing = (b: Block) => {
+  const r = b.body.rotation();
+  return 1 - 2 * (r.x * r.x + r.z * r.z) > 0.97;
+};
+
+/** Everywhere a Grumpkin could stand right now: on top of a steady block, or on the ledge. */
+function grumpSpots(margin = 0) {
+  const boxes = blocks
+    .filter((b) => !b.dead)
+    .map((b) => {
+      const p = b.grump?.mode === 'hop' ? { x: b.grump.to.x, y: b.grump.to.y, z: b.grump.to.z } : b.body.translation();
+      let [w, h, d] = b.mesh.userData.size as number[];
+      const up = standing(b);
+      if (!up) {
+        // Tipped over: the room it takes up the way it's lying now.
+        const e = new THREE.Matrix4().makeRotationFromQuaternion(qInv.copy(b.body.rotation() as THREE.Quaternion)).elements;
+        const span = (r: number) => Math.abs(e[r]) * w + Math.abs(e[r + 4]) * h + Math.abs(e[r + 8]) * d;
+        [w, h, d] = [span(0), span(1), span(2)];
+      }
+      return { b, up, x: p.x, y: p.y, z: p.z, w, h, d };
+    });
+  const free = (s: Spot, under: (typeof boxes)[number] | null) =>
+    !boxes.some(
+      (o) =>
+        o !== under &&
+        Math.abs(o.x - s.x) < o.w / 2 + GRUMP.w / 2 - 0.02 + margin &&
+        Math.abs(o.z - s.z) < o.d / 2 + GRUMP.d / 2 - 0.02 + margin &&
+        o.y + o.h / 2 > s.y + 0.05 &&
+        o.y - o.h / 2 < s.y + GRUMP.h + 0.1,
+    );
   const cols = new Map<number, Spot>();
   for (const c of boxes) {
-    if (!GRUMP_STANDS.has(c.b.kind) || bridgeLoads.has(c.b) || c.w < 0.6 || c.d < 0.5) continue;
-    const top = c.y + c.h / 2;
-    // Room to stand: nothing in the way above
-    const blocked = boxes.some(
-      (o) =>
-        o !== c &&
-        Math.abs(o.x - c.x) < o.w / 2 + GRUMP.w / 2 - 0.02 &&
-        Math.abs(o.z - c.z) < o.d / 2 + GRUMP.d / 2 - 0.02 &&
-        o.y + o.h / 2 > top + 0.05 &&
-        o.y - o.h / 2 < top + GRUMP.h + 0.1,
-    );
-    if (blocked) continue;
+    if (!c.up || !GRUMP_STANDS.has(c.b.kind) || bridgeLoads.has(c.b) || c.w < 0.6 || c.d < 0.5) continue;
+    if (!c.b.body.isSleeping() && vlen(c.b.body.linvel()) > 0.15) continue;
+    const s = { x: c.x, y: c.y + c.h / 2, z: c.z };
+    if (s.y < fallY + 0.4 || !free(s, c)) continue;
     const key = Math.round(c.x * 2);
     const was = cols.get(key);
-    if (!was || top > was.y + 0.05 || (Math.abs(top - was.y) <= 0.05 && c.z > was.z)) cols.set(key, { x: c.x, y: top, z: c.z });
+    if (!was || s.y > was.y + 0.05 || (Math.abs(s.y - was.y) <= 0.05 && c.z > was.z)) cols.set(key, s);
+  }
+  const ledge: Spot[] = [];
+  for (const t of grumpFront) {
+    const n = Math.floor((t.w - 1) / 1.05) + 1;
+    for (let i = 0; i < n; i++) {
+      const s = { x: t.x - ((n - 1) * 1.05) / 2 + i * 1.05, y: t.y, z: ledgeZ(t) };
+      if (free(s, null)) ledge.push(s);
+    }
+  }
+  return { ups: [...cols.values()].sort((a, b) => a.x - b.x), ledge: ledge.sort((a, b) => a.x - b.x) };
+}
+const ledgeZ = (t: Top) => t.z + t.d / 2 + GRUMP_LEDGE / 2 - 0.05;
+
+function addGrump(s: Spot) {
+  const b = addBlock('grump', s.x, s.y + GRUMP.h / 2 + 0.005, s.z, GRUMP.w, GRUMP.h, GRUMP.d, grumpSeed++);
+  b.grump = { mode: 'idle', t: 0, dur: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), arc: 1, next: 2 + Math.random() * 4, boss: false, hits: 1, hurt: 0 };
+  return b;
+}
+
+function addGrumps(index: number, front: Top[]) {
+  grumpFront = front;
+  grumpSeed = index * 3;
+  grumpStole = false;
+  teasedShot = null;
+  grumpWait = 1;
+  if (!front.length) return;
+  const isBoss = index % 10 === 9;
+  if (isBoss) {
+    // The big one takes the middle of the widest ledge, and never budges for a mere block.
+    const t = front.reduce((a, b) => (b.w > a.w ? b : a));
+    const b = addBlock('grump', t.x, t.y + BOSS.h / 2 + 0.005, ledgeZ(t), BOSS.w, BOSS.h, BOSS.d, BOSS_POSE);
+    b.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false);
+    b.grump = { mode: 'idle', t: 0, dur: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), arc: 1, next: 3, boss: true, hits: BOSS.hits, hurt: 0 };
   }
   const want = Math.min(3 + Math.floor(index / 8), 6);
-  const ups = [...cols.values()].sort((a, b) => a.x - b.x);
+  const { ups, ledge } = grumpSpots();
   const picked: Spot[] = [];
   const nUp = Math.min(ups.length, want);
   for (let i = 0; i < nUp; i++) picked.push(ups[nUp === 1 ? 0 : Math.round((i * (ups.length - 1)) / (nUp - 1))]);
-  // Not enough room up top: the rest stand on the ledge out front.
-  const ground: Spot[] = [];
-  for (const t of front) {
-    const n = Math.floor((t.w - 1) / 1.05) + 1;
-    for (let i = 0; i < n; i++) ground.push({ x: t.x - ((n - 1) * 1.05) / 2 + i * 1.05, y: t.y, z: t.z + t.d / 2 + GRUMP_LEDGE / 2 - 0.05 });
+  // Not enough room up top: the rest stand on the ledge out front. Never more than three in all
+  // once the ledge is in play, spread out so they don't wall off the blocks behind them.
+  const nDown = isBoss ? 0 : Math.min(ledge.length, Math.max(0, 3 - picked.length));
+  for (let i = 0; i < nDown; i++) picked.push(ledge[nDown === 1 ? Math.floor(ledge.length / 2) : Math.round((i * (ledge.length - 1)) / (nDown - 1))]);
+  picked.forEach(addGrump);
+  grumpQueue = Math.min(3 + Math.floor(index / 4), 8);
+}
+
+const grumpsUp = () => blocks.filter((b) => b.grump && !b.dead);
+const grumpsLeft = () => Math.max(0, grumpTotal - grumpGone);
+
+const bubbleEl = document.getElementById('bubble') as HTMLElement;
+let bubbleTimer = 0;
+/** A little speech bubble over its head. */
+function say(b: Block, text: string) {
+  const p = v3(b.body);
+  p.y += (b.mesh.userData.size as number[])[1] / 2 + 0.55;
+  p.project(camera);
+  const box = canvas.getBoundingClientRect();
+  bubbleEl.style.left = `${box.left + THREE.MathUtils.clamp((p.x + 1) / 2, 0.18, 0.82) * box.width}px`;
+  bubbleEl.style.top = `${box.top + THREE.MathUtils.clamp((1 - p.y) / 2, 0.16, 0.8) * box.height}px`;
+  bubbleEl.textContent = text;
+  bubbleEl.classList.remove('hidden');
+  bubbleEl.style.animation = 'none';
+  void bubbleEl.offsetWidth;
+  bubbleEl.style.animation = '';
+  clearTimeout(bubbleTimer);
+  bubbleTimer = window.setTimeout(() => bubbleEl.classList.add('hidden'), 1300);
+}
+
+function grumpBox(b: Block, squash: number) {
+  const [w, h, d] = b.mesh.userData.size as number[];
+  const c = b.body.collider(0);
+  c.setHalfExtents({ x: w / 2, y: (h * squash) / 2, z: d / 2 });
+  c.setTranslationWrtParent({ x: 0, y: (-h * (1 - squash)) / 2, z: 0 });
+}
+
+function startHop(b: Block, to: Spot, mode: 'hop' | 'flee' = 'hop', from?: Spot) {
+  const g = b.grump!;
+  if (g.mode === 'duck') grumpBox(b, 1);
+  const h = (b.mesh.userData.size as number[])[1];
+  const p = b.body.translation();
+  g.mode = mode;
+  g.t = 0;
+  g.from.set(from?.x ?? p.x, from?.y ?? p.y, from?.z ?? p.z);
+  g.to.set(to.x, to.y + h / 2 + 0.005, to.z);
+  const span = g.from.distanceTo(g.to);
+  g.dur = mode === 'flee' ? 1.9 : 0.5 + span * 0.08;
+  g.arc = Math.max(0.9, Math.abs(g.to.y - g.from.y) * 0.5 + 0.6);
+  b.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  b.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  b.body.setTranslation({ x: g.from.x, y: g.from.y, z: g.from.z }, true);
+  b.body.collider(0).setCollisionGroups(HOP_GROUPS);
+  sfx.hop();
+}
+
+function endHop(b: Block) {
+  const g = b.grump!;
+  g.mode = 'idle';
+  g.next = 2 + Math.random() * 3;
+  b.body.setTranslation({ x: g.to.x, y: g.to.y, z: g.to.z }, true);
+  b.body.collider(0).setCollisionGroups(BLOCK_GROUPS);
+  if (g.boss) {
+    addShake(0.12);
+    return;
   }
-  // Never more than three in all once the ledge is in play, spread out so they don't wall
-  // off the blocks behind them.
-  ground.sort((a, b) => a.x - b.x);
-  const nDown = Math.min(ground.length, Math.max(0, 3 - picked.length));
-  for (let i = 0; i < nDown; i++) picked.push(ground[nDown === 1 ? Math.floor(ground.length / 2) : Math.round((i * (ground.length - 1)) / (nDown - 1))]);
-  picked.forEach((sp, i) => addBlock('grump', sp.x, sp.y + GRUMP.h / 2 + 0.005, sp.z, GRUMP.w, GRUMP.h, GRUMP.d, index * 3 + i));
+  b.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+  b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+}
+
+/** Snatches a loose present and runs for it. Bonk it on the way out to save the present. */
+function steal(b: Block) {
+  const p = b.body.translation();
+  const up = blocks.filter((o) => !o.dead && !o.grump);
+  const loose = up.filter((c) => {
+    if (c.kind !== 'crate' || !standing(c) || bridgeLoads.has(c)) return false;
+    const q = c.body.translation();
+    return !blocks.some((o) => {
+      if (o === c || o.dead) return false;
+      const r = o.body.translation();
+      const [w, , d] = o.mesh.userData.size as number[];
+      return r.y > q.y + 0.2 && Math.abs(r.x - q.x) < w / 2 + 0.5 && Math.abs(r.z - q.z) < d / 2 + 0.5;
+    });
+  });
+  if (!loose.length) return false;
+  const near = loose.reduce((a, c) => (v3(c.body).distanceTo(p as THREE.Vector3) < v3(a.body).distanceTo(p as THREE.Vector3) ? c : a));
+  const at = v3(near.body);
+  near.dead = true;
+  for (const [h, x] of blockByCollider) if (x === near) blockByCollider.delete(h);
+  world.removeRigidBody(near.body);
+  disposeMesh(near.mesh);
+  burst(at, '#ffd23f', 12, 4, 0.12);
+  giveLoot(b.mesh);
+  grumpStole = true;
+  const side = p.x < 0 ? -1 : 1;
+  startHop(b, { x: p.x + side * 6.5, y: p.y - 3, z: p.z + 0.8 }, 'flee');
+  b.grump!.arc = 2.2;
+  say(b, 'MINE NOW!');
+  sfx.giggle();
+  return true;
+}
+
+/** Off it goes, still in the running: it'll be back out in a moment. */
+function slipAway(b: Block) {
+  b.dead = true;
+  for (const [h, x] of blockByCollider) if (x === b) blockByCollider.delete(h);
+  world.removeRigidBody(b.body);
+  disposeMesh(b.mesh);
+  grumpQueue++;
+  grumpWait = 1.5;
+}
+
+function hitBoss(b: Block, hurt: number) {
+  const g = b.grump!;
+  if (b.dead || g.hurt > 0.35) return;
+  g.hits -= hurt;
+  g.hurt = 0.6;
+  addShake(0.2);
+  const at = v3(b.body);
+  burst(at, '#ffd23f', 14, 6, 0.14);
+  sfx.hit(3, 'grump');
+  if (g.hits <= 0) {
+    if (g.mode === 'duck') grumpBox(b, 1);
+    removeBlock(b, 'poof');
+    saveData.coins += BOSS.coins;
+    callout('BOSS BONKED!', `+${BOSS.coins}`, at);
+    updateHud();
+    return;
+  }
+  say(b, pickOne(['OUCH!', 'HEY!', 'OOF!', 'MY CROWN!']));
+  updateHud();
+  if (g.mode === 'idle' || g.mode === 'taunt') bossHop(b);
+}
+
+/** Bounces to another spot along the ledges, or on the spot if there's nowhere to go. */
+function bossHop(b: Block) {
+  const p = b.body.translation();
+  const spots: Spot[] = [];
+  for (const t of grumpFront) {
+    const room = Math.max(0, t.w / 2 - BOSS.w / 2);
+    for (const k of [-1, -0.5, 0, 0.5, 1]) {
+      const s = { x: t.x + room * k, y: t.y, z: ledgeZ(t) };
+      const clash = blocks.some((o) => {
+        if (o === b || o.dead) return false;
+        const q = o.body.translation();
+        return Math.abs(q.x - s.x) < 1.25 && Math.abs(q.z - s.z) < 0.95 && q.y < s.y + BOSS.h + 0.5;
+      });
+      if (!clash && Math.abs(s.x - p.x) > 0.5) spots.push(s);
+    }
+  }
+  startHop(b, spots.length ? pickOne(spots) : { x: p.x, y: p.y - BOSS.h / 2 - 0.005, z: p.z });
+}
+
+function updateGrumpkins(dt: number) {
+  if (!grumpTotal) return;
+  const busy = phase === 'playing' && winTimer < 0 && grumpsLively;
+  // More come hopping out from behind the rock.
+  if (busy && grumpQueue > 0 && grumpsUp().length < 5) {
+    grumpWait -= dt;
+    // Early on they come one at a time, as others get bonked; an empty stage always gets another.
+    if (grumpWait <= 0 && (grumpGone > 0 || grumpsUp().length < 2)) {
+      const { ups, ledge } = grumpSpots(0.05);
+      const s = ups.length && Math.random() < 0.75 ? pickOne(ups) : pickOne(ledge.length ? ledge : ups);
+      if (s) {
+        const side = s.x < 0 ? -1 : 1;
+        const b = addGrump(s);
+        startHop(b, s, 'hop', { x: s.x + side * 3.5, y: Math.max(1, fallY - 0.5), z: s.z });
+        b.grump!.arc = 2.6;
+        b.grump!.dur = 0.9;
+        grumpQueue--;
+        grumpWait = 1.2;
+      } else {
+        // Fallen blocks everywhere: come down on the ledge regardless and smash whatever's there.
+        const t = pickOne(grumpFront);
+        const at = { x: t.x + (Math.random() - 0.5) * Math.max(0, t.w - 1), y: t.y, z: ledgeZ(t) };
+        for (const o of [...blocks]) {
+          if (o.dead || o.grump) continue;
+          const box = new THREE.Box3().setFromObject(o.mesh);
+          if (box.max.y > at.y + 0.05 && box.min.x < at.x + 0.5 && box.max.x > at.x - 0.5 && box.min.z < at.z + 0.4 && box.max.z > at.z - 0.4) removeBlock(o, 'poof');
+        }
+        grumpWait = 0.3;
+      }
+    }
+  }
+  // A miss gets you teased.
+  if (busy && shot && shot !== teasedShot && time - shot.t > 1 && time - shot.t < 3) {
+    teasedShot = shot;
+    if (!shot.count && time - teased > 4) {
+      const b = pickOne(grumpsUp().filter((q) => q.grump!.mode === 'idle' && standing(q)));
+      if (b) {
+        teased = time;
+        b.grump!.mode = 'taunt';
+        b.grump!.t = 0;
+        b.grump!.dur = 1;
+        say(b, pickOne(['NYAH NYAH!', 'MISSED ME!', 'TOO SLOW!', 'HEE HEE!', 'NOPE!']));
+        sfx.giggle(b.grump!.boss);
+      }
+    }
+  }
+  const hopping = grumpsUp().some((b) => b.grump!.mode === 'hop' || b.grump!.mode === 'flee');
+  let moved = hopping;
+  for (const b of [...blocks]) {
+    const g = b.grump;
+    if (!g || b.dead) continue;
+    g.t += dt;
+    g.hurt = Math.max(0, g.hurt - dt);
+    const puff = 1 + Math.sin(Math.min(1, g.hurt / 0.6) * Math.PI) * 0.16;
+    const k = g.dur ? Math.min(1, g.t / g.dur) : 1;
+    if (g.mode === 'hop' || g.mode === 'flee') {
+      b.body.setTranslation(
+        { x: g.from.x + (g.to.x - g.from.x) * k, y: g.from.y + (g.to.y - g.from.y) * k + g.arc * 4 * k * (1 - k), z: g.from.z + (g.to.z - g.from.z) * k },
+        true,
+      );
+      poseGrump(b.mesh, 1 + Math.sin(k * Math.PI) * 0.12, 0, puff);
+      if (k >= 1) {
+        if (g.mode === 'flee') slipAway(b);
+        else endHop(b);
+      }
+      continue;
+    }
+    if (g.mode === 'duck') {
+      const down = Math.min(1, g.t / 0.12, Math.max(0, (g.dur - g.t) / 0.12));
+      poseGrump(b.mesh, 1 - (1 - DUCK) * down, 0, puff);
+      if (k >= 1) {
+        grumpBox(b, 1);
+        g.mode = 'idle';
+        g.next = 1.5 + Math.random() * 3;
+      }
+      continue;
+    }
+    if (g.mode === 'taunt') {
+      poseGrump(b.mesh, 1 + Math.sin(k * Math.PI * 6) * 0.12, Math.sin(k * Math.PI * 4) * 0.5, puff);
+      if (k >= 1) g.mode = 'idle';
+      continue;
+    }
+    poseGrump(b.mesh, 1, 0, puff);
+    if (!busy) continue;
+    g.next -= dt;
+    if (g.next > 0) continue;
+    g.next = 2.5 + Math.random() * 3.5;
+    if (!g.boss && vlen(b.body.linvel()) > 0.4) continue;
+    if (g.boss) {
+      if (!moved) bossHop(b);
+      moved = true;
+      continue;
+    }
+    const roll = Math.random();
+    // Knocked flat but not off: it picks itself up and finds somewhere better.
+    const flat = !standing(b);
+    if (!flat && roll < 0.3) {
+      g.mode = 'duck';
+      g.t = 0;
+      g.dur = 1;
+      grumpBox(b, DUCK);
+    } else if (!flat && roll < 0.42 && levelIndex >= 2 && !grumpStole && !moved) {
+      moved = steal(b) || moved;
+    } else if ((flat || roll < 0.85) && !moved) {
+      const p = v3(b.body);
+      const { ups, ledge } = grumpSpots(0.05);
+      const near = [...ups, ...ledge].filter((s) => Math.hypot(s.x - p.x, s.z - p.z) > 0.6 && Math.hypot(s.x - p.x, s.z - p.z) < 4.5);
+      if (near.length) {
+        startHop(b, pickOne(near));
+        moved = true;
+      }
+    }
+  }
 }
 
 function buildLevel(index: number) {
@@ -1105,6 +1456,8 @@ function buildLevel(index: number) {
   if (def.star) buildSpinner(def.star === true ? 'texas' : def.star);
   settleQuietly(nearTops.length ? Math.min(...nearTops.map((t) => t.y)) : -1);
 
+  // Any that didn't survive the settling don't count.
+  grumpTotal = grumpsUp().length ? grumpsUp().length + grumpQueue : 0;
   pickWind(index, tops.some((t) => t.yards));
   totalBlocks = blocks.filter(isTarget).length + plates.length + steels.length;
   // Frame the camera on everything in the level, except the long-range rocks way downrange.
@@ -1147,7 +1500,6 @@ function buildLevel(index: number) {
     const steelHits = steels.reduce((n, st) => n + (st.spin ? 3 : st.need), 0) + plates.length;
     ammo = Math.ceil(steelHits * 1.2) + 2 + Math.ceil(blocks.filter(isTarget).length * 0.35);
   }
-  startAmmo = ammo;
   // Par: every hit the steel takes (three fast ones for a spinner) and every star plate,
   // plus a smart player's count for the blocks. A puzzle's par is its ammo.
   const blockPar = Math.ceil((blocks.filter(isTarget).length * perBlock + adobe * 0.3 + floorsOf * 0.2) * 0.7);
@@ -1155,6 +1507,12 @@ function buildLevel(index: number) {
   par = def.par ?? Math.max(1, steelPar + (steels.length || plates.length ? Math.ceil(blocks.filter(isTarget).length * 0.25) : blockPar));
   // Leave some spare past par on anything that isn't a puzzle.
   if (def.par === undefined && !steels.length) par = Math.min(par, Math.max(1, Math.floor(ammo * 0.8)));
+  // The hand-made levels have been measured, which beats guessing from the block count.
+  const budget = def.par === undefined && !steels.length && !def.star && !testLevel ? shotBudget(index) : null;
+  if (budget) {
+    ammo = Math.min(ammo + 2, budget.ammo);
+    par = Math.min(budget.par, ammo - 1);
+  }
   shotsFired = 0;
   cleared = 0;
   pendingBooster = null;
@@ -1674,6 +2032,12 @@ function callout(main: string, sub: string, at: THREE.Vector3 | null) {
   calloutTimer = window.setTimeout(() => calloutEl.classList.add('hidden'), 1600);
 }
 
+/** Clear the big text away so it doesn't sit over a card. */
+function hideCallouts() {
+  calloutEl.classList.add('hidden');
+  bubbleEl.classList.add('hidden');
+}
+
 function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
   if (b.dead) return;
   b.dead = true;
@@ -1693,6 +2057,13 @@ function removeBlock(b: Block, how: 'fell' | 'shatter' | 'boom' | 'poof') {
     return;
   }
   cleared++;
+  if (b.grump) {
+    grumpGone++;
+    if (b.grump.mode === 'flee') {
+      saveData.coins += 5;
+      callout('PRESENT SAVED!', '+5', pos);
+    }
+  }
   const color = (b.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[b.kind];
   const bits = how === 'shatter' || how === 'poof' ? 22 : 14;
   burst(pos, color, bits, how === 'shatter' ? 5 : 6);
@@ -1853,7 +2224,11 @@ function explode(bl: PendingBlast) {
     const p = v3(b.body);
     const dir = p.clone().sub(pos);
     const d = dir.length();
-    if (d > radius) continue;
+    if (d > radius + (b.grump?.boss ? 0.7 : 0)) continue;
+    if (b.grump?.boss) {
+      hitBoss(b, 3);
+      continue;
+    }
     if (b.kind === 'tnt' && d > 0.05) {
       removeBlock(b, 'boom');
       queueBlast(p, 0.12);
@@ -2027,6 +2402,11 @@ function handleCollisions() {
         if (ball.bomb) {
           ball.dead = true;
           queueBlast(v3(ball.body), 0, 3.6, 10);
+        } else if (otherBlock?.grump?.boss && !otherBlock.dead) {
+          if (!ball.battered.has(otherBlock)) {
+            ball.battered.add(otherBlock);
+            hitBoss(otherBlock, ball.r > BALL_R ? 2 : 1);
+          }
         } else if (otherBlock && !otherBlock.dead) {
           noteStruck(ball.shot, otherBlock);
           if (TOUGHNESS[otherBlock.kind] === Infinity) shrugOff(otherBlock, ball);
@@ -2037,11 +2417,14 @@ function handleCollisions() {
             ball.lastKick = time;
             const k = Math.min(1, impact / 48);
             addShake((ball.r > BALL_R ? 0.22 : 0.1) * k);
+            burst(v3(ball.body), trailChip(), 5, 5, 0.09);
             const chip = (otherBlock.mesh.userData.color as string | undefined) ?? BLOCK_COLORS[otherBlock.kind];
             burst(v3(ball.body), chip, Math.round(4 + 6 * k), 4 * k + 2, 0.12);
           }
         }
       }
+      // Only a cannonball bothers the boss.
+      if (block?.grump?.boss) continue;
       // A one-ton weight coming down flattens what it lands on.
       if (block && !block.dead && isTarget(block) && otherBlock && !otherBlock.dead && otherBlock.kind === 'weight' && -otherBlock.prevVy > CRUSH_SPEED) {
         crush(block, otherBlock);
@@ -2686,6 +3069,7 @@ const toastEl = $('toast');
 const soundBtn = $('sound-btn');
 const moreAmmoBtn = $<HTMLButtonElement>('more-ammo-btn');
 
+const grumpEl = document.getElementById('grumps-left') as HTMLElement;
 let lastAmmo = -1;
 let lastCoins = -1;
 
@@ -2705,8 +3089,16 @@ function updateHud() {
   coinsEl.textContent = String(saveData.coins);
   if (saveData.coins !== lastCoins && lastCoins !== -1) bump(coinsEl.parentElement!);
   lastCoins = saveData.coins;
-  levelLabel.textContent = par ? `LEVEL ${levelIndex + 1}  ·  PAR ${par}` : `LEVEL ${levelIndex + 1}`;
-  progressFill.style.width = `${totalBlocks ? (cleared / totalBlocks) * 100 : 0}%`;
+  levelLabel.textContent = par && !kid ? `LEVEL ${levelIndex + 1}  ·  PAR ${par}` : `LEVEL ${levelIndex + 1}`;
+  // Kid mode counts Grumpkins, not shots. A boss is worth a notch a hit.
+  const boss = blocks.find((b) => b.grump?.boss && !b.dead)?.grump;
+  const left = grumpTotal ? grumpsLeft() : totalBlocks - cleared;
+  if (kid && grumpEl.textContent !== String(left)) {
+    grumpEl.textContent = String(left);
+    bump(grumpEl.parentElement!);
+  }
+  const done = grumpTotal ? (grumpGone + (boss ? 1 - Math.max(0, boss.hits) / BOSS.hits : 0)) / grumpTotal : totalBlocks ? cleared / totalBlocks : 0;
+  progressFill.style.width = `${Math.min(1, done) * 100}%`;
   $('title-level').textContent = `LEVEL ${levelIndex + 1}`;
 
   boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
@@ -2770,8 +3162,9 @@ function show(el: HTMLElement, on: boolean) {
 // While a menu card is open, everything behind it is inert: no taps, no Tab, and
 // screen readers stay inside the card. Topmost first.
 function syncModal() {
-  const dialogs = ['map-screen', 'gate-screen', 'pause-screen', 'win-screen', 'lose-screen'].map((id) => $(id));
+  const dialogs = ['map-screen', 'shop-screen', 'gate-screen', 'pause-screen', 'win-screen', 'lose-screen'].map((id) => $(id));
   const top = dialogs.find((d) => !d.classList.contains('hidden'));
+  setMusicQuiet(!!top);
   const layers = [canvas as HTMLElement, $('hud'), $('boosters'), $('title-screen'), ...dialogs];
   for (const el of layers) el.inert = !!top && el !== top;
   if (top && !top.contains(document.activeElement)) {
@@ -2795,12 +3188,21 @@ const BOOSTER_TINT: Record<BoosterId, string> = {
   rapid: '#ffd23f',
 };
 
+/** An empty booster that's been tapped once: the next tap buys one. */
+let buying: { id: BoosterId; at: number } | null = null;
 boostersEl.querySelectorAll<HTMLButtonElement>('.booster').forEach((btn) => {
   btn.addEventListener('click', () => {
     unlockAudio();
     if (phase !== 'playing') return;
     const id = btn.dataset.booster as BoosterId;
     if (!saveData.kidMode && saveData.boosters[id] <= 0) {
+      if (saveData.coins >= BOOSTER_PRICE && !(buying?.id === id && performance.now() - buying.at < 3000)) {
+        // One stray tap shouldn't cost 40 coins.
+        buying = { id, at: performance.now() };
+        toast(`TAP AGAIN: ${BOOSTER_PRICE} COINS`);
+        return;
+      }
+      buying = null;
       if (saveData.coins >= BOOSTER_PRICE) {
         saveData.coins -= BOOSTER_PRICE;
         saveData.boosters[id]++;
@@ -2846,13 +3248,17 @@ function startLevel() {
   shotproofTold = false;
   const tellGrumps = saveData.kidMode && !grumpTold && !def.tip;
   if (tellGrumps) grumpTold = true;
-  showTip(def.tip ?? (tellGrumps ? 'Knock the Grumpkins off before they steal Christmas!' : null));
+  showTip(def.tip ?? (tellGrumps ? 'Bonk all the Grumpkins to save Christmas!' : null));
   if (def.name) {
     toast(def.name);
     return;
   }
   if (def.stage) {
     toast(`STAGE: ${def.stage}`);
+    return;
+  }
+  if (blocks.some((b) => b.grump?.boss)) {
+    toast('BIG GRUMP!');
     return;
   }
   toast(sp === 'polish' ? 'POLISH STAR!' : sp === 'propeller' ? 'PROPELLER!' : sp ? 'TEXAS STAR! TOP PLATE FIRST' : `LEVEL ${levelIndex + 1}`);
@@ -2880,7 +3286,8 @@ const MAP_COLS = 5;
 
 function levelTag(i: number) {
   const def = getLevel(i);
-  if (def.platforms?.some((p) => p.yards)) return 'LONG';
+  if (!saveData.kidMode && def.platforms?.some((p) => p.yards)) return 'LONG';
+  if (saveData.kidMode) return i % 10 === 9 ? 'BOSS' : '';
   if (def.stage || def.star) return 'STEEL';
   if (def.name) return 'PUZZLE';
   return '';
@@ -2889,7 +3296,7 @@ function levelTag(i: number) {
 function buildMap() {
   const next = saveData.level;
   // Everything reached, plus a peek at what's coming, in whole rows.
-  const count = Math.ceil((next + 1 + 8) / MAP_COLS) * MAP_COLS;
+  const count = Math.max(35, Math.ceil((next + 1 + 8) / MAP_COLS) * MAP_COLS);
   mapTrail.replaceChildren();
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   path.classList.add('map-path');
@@ -3010,6 +3417,91 @@ onButton('sound-btn', () => {
   soundBtn.textContent = `SOUND: ${saveData.sound ? 'ON' : 'OFF'}`;
   save(saveData);
 });
+const musicBtn = $('music-btn');
+onButton('music-btn', () => {
+  saveData.music = !saveData.music;
+  setMusic(saveData.music);
+  musicBtn.textContent = `MUSIC: ${saveData.music ? 'ON' : 'OFF'}`;
+  save(saveData);
+});
+musicBtn.textContent = `MUSIC: ${saveData.music ? 'ON' : 'OFF'}`;
+
+// ---- Shop: looks for the ball, its trail and the rifle.
+const shopScreen = $('shop-screen');
+const shopList = $('shop-list');
+/** Tapped once: the next tap buys it. */
+let wanted = '';
+function applySkins() {
+  const { ball, trail, gun: paint } = saveData.skins;
+  setSkins(skinColor('ball', ball), skinColor('trail', trail), skinColor('gun', paint));
+}
+/** Chips in the trail's colour where a shot lands. */
+function trailChip() {
+  const c = skinColor('trail', saveData.skins.trail);
+  return c === 'rainbow' ? `#${new THREE.Color().setHSL(Math.random(), 1, 0.6).getHexString()}` : c;
+}
+function buildShop() {
+  $('shop-coins').textContent = String(saveData.coins);
+  const focused = (document.activeElement as HTMLElement | null)?.dataset?.item;
+  shopList.replaceChildren();
+  for (const { slot, title, items } of SHOP) {
+    const h = document.createElement('h3');
+    h.textContent = title;
+    const row = document.createElement('div');
+    row.className = 'shop-row';
+    for (const item of items) row.append(shopCard(slot, item));
+    shopList.append(h, row);
+  }
+  if (focused) shopList.querySelector<HTMLElement>(`[data-item="${focused}"]`)?.focus({ preventScroll: true });
+}
+function shopCard(slot: (typeof SHOP)[number]['slot'], item: ShopItem) {
+  const key = `${slot}-${item.id}`;
+  const have = !item.price || saveData.owned.includes(key);
+  const on = saveData.skins[slot] === item.id;
+  const btn = document.createElement('button');
+  btn.className = `shop-item${on ? ' on' : ''}${wanted === key ? ' wanted' : ''}${!have && saveData.coins < item.price ? ' poor' : ''}`;
+  btn.dataset.item = key;
+  const tag = on ? 'ON' : have ? 'USE' : wanted === key ? 'BUY?' : `<span class="coin"></span>${item.price}`;
+  btn.innerHTML = `<span class="swatch ${slot}${item.color === 'rainbow' ? ' rainbow' : ''}" style="--c:${item.color === 'rainbow' ? '#fff' : item.color}"></span><span class="shop-name">${item.name}</span><span class="shop-tag">${tag}</span>`;
+  btn.setAttribute('aria-label', `${item.name}, ${on ? 'on' : have ? 'yours, tap to use' : `${item.price} coins`}`);
+  btn.addEventListener('click', () => {
+    unlockAudio();
+    if (!have) {
+      if (saveData.coins < item.price) {
+        sfx.click();
+        toast(`NEED ${item.price - saveData.coins} MORE`);
+        return;
+      }
+      if (wanted !== key) {
+        sfx.click();
+        wanted = key;
+        buildShop();
+        return;
+      }
+      saveData.coins -= item.price;
+      saveData.owned.push(key);
+      sfx.win();
+    } else sfx.click();
+    wanted = '';
+    saveData.skins[slot] = item.id;
+    applySkins();
+    save(saveData);
+    updateHud();
+    buildShop();
+  });
+  return btn;
+}
+onButton('shop-btn', () => {
+  wanted = '';
+  buildShop();
+  show(titleScreen, false);
+  show(shopScreen, true);
+});
+onButton('shop-back', () => {
+  show(shopScreen, false);
+  show(titleScreen, true);
+});
+
 onButton('more-ammo-btn', () => {
   if (saveData.coins < AMMO_PRICE) return;
   saveData.coins -= AMMO_PRICE;
@@ -3027,6 +3519,7 @@ soundBtn.textContent = `SOUND: ${saveData.sound ? 'ON' : 'OFF'}`;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
   else void checkForUpdate();
+  sleepAudio(document.hidden);
 });
 
 // ---------------------------------------------------------------- updates
@@ -3095,16 +3588,16 @@ const gateInput = $<HTMLInputElement>('gate-input');
 let gateAnswer = 0;
 
 function refreshKidMode() {
-  const was = xmasOn;
   setXmas(saveData.kidMode);
+  setMusicTheme(saveData.kidMode ? 'xmas' : 'desert');
+  applySkins();
   document.documentElement.classList.toggle('xmas', saveData.kidMode);
   ($('tagline') as HTMLElement).textContent = saveData.kidMode ? 'Stop the Grumpkins!' : 'High Desert';
-  // Switched mid-level before a shot: rebuild it in the new look, Grumpkins and all.
-  // On the title screen the level behind it gets rebuilt too.
-  if (was !== xmasOn && (phase === 'title' || (phase === 'playing' && shotsFired === 0))) buildLevel(levelIndex);
   kidBtn.textContent = `KID MODE: ${saveData.kidMode ? 'ON' : 'OFF'}`;
   $('title-kid-btn').textContent = kidBtn.textContent;
   show($('kid-badge'), saveData.kidMode);
+  show($('grump-pill'), saveData.kidMode);
+  show(ammoEl.parentElement!, !saveData.kidMode);
   updateHud();
 }
 
@@ -3123,26 +3616,31 @@ function closeGate() {
   show(gateScreen, false);
 }
 
+/** Each mode has its own level, stars and coins, so switching picks up where that one left off. */
+function setKidMode(on: boolean) {
+  switchMode(saveData, on);
+  save(saveData);
+  levelIndex = saveData.level;
+  lastCoins = -1;
+  refreshKidMode();
+  if (phase === 'title') buildLevel(levelIndex);
+  else startLevel();
+}
+
 function toggleKidMode() {
   if (saveData.kidMode) {
     openGate();
     return;
   }
-  saveData.kidMode = true;
-  // Kid mode never runs dry, so a level in progress gets its ammo back too.
-  ammo = Math.max(ammo, startAmmo);
-  save(saveData);
-  refreshKidMode();
+  setKidMode(true);
 }
 onButton('kid-btn', toggleKidMode);
 onButton('title-kid-btn', toggleKidMode);
 
 function checkGate() {
   if (Number(gateInput.value.trim()) === gateAnswer) {
-    saveData.kidMode = false;
-    save(saveData);
     closeGate();
-    refreshKidMode();
+    setKidMode(false);
     return;
   }
   gateInput.classList.remove('wrong');
@@ -3176,19 +3674,23 @@ void checkForUpdate();
 setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
 function win() {
+  const kid = saveData.kidMode;
+  hideCallouts();
   phase = 'won';
   $('win-title').textContent = saveData.kidMode ? 'CHRISTMAS SAVED!' : 'NAILED IT!';
   endKillCam();
   // At or under par: three stars. A few over: two. Any clear at all: one.
-  const stars = shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
-  $('par-line').textContent = `${shotsFired} SHOT${shotsFired === 1 ? '' : 'S'}  ·  PAR ${par}`;
+  // Kids always get all three: nobody loses a star for having fun.
+  const stars = kid || shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
+  $('par-line').textContent = kid && grumpTotal ? `${grumpTotal} GRUMPKINS BONKED` : `${shotsFired} SHOT${shotsFired === 1 ? '' : 'S'}  ·  PAR ${par}`;
+  show($('par-key'), !kid);
   // The first clear pays in full (kid mode always has full ammo, so it gets a flat reward).
   // Replays only pay for stars you didn't have before, so an easy level can't be farmed.
   const idx = levelIndex;
   const before = saveData.stars[idx] ?? 0;
   const firstClear = idx >= saveData.level;
   const newStars = Math.max(0, stars - before);
-  const reward = firstClear ? (saveData.kidMode ? 10 : 10 + ammo * 2 + (stars === 3 ? 10 : 0)) : newStars * 10;
+  const reward = kid ? (firstClear ? 10 : 5) : firstClear ? 10 + ammo * 2 + (stars === 3 ? 10 : 0) : newStars * 10;
   saveData.coins += reward;
   saveData.stars[idx] = Math.max(before, stars);
   for (let i = 0; i < idx; i++) saveData.stars[i] ??= 0; // no holes in the saved list
@@ -3197,7 +3699,7 @@ function win() {
   levelIndex = idx + 1;
   save(saveData);
   $('reward-amount').textContent = `+${reward}`;
-  $('reward-note').textContent = firstClear ? '' : newStars ? 'NEW BEST!' : before === 3 ? 'ALREADY ★★★' : 'BEAT YOUR STARS FOR COINS';
+  $('reward-note').textContent = firstClear || kid ? '' : newStars ? 'NEW BEST!' : before === 3 ? 'ALREADY ★★★' : 'BEAT YOUR STARS FOR COINS';
   $('stars')
     .querySelectorAll('span')
     .forEach((s, i) => s.classList.toggle('on', i < stars));
@@ -3207,6 +3709,7 @@ function win() {
 }
 
 function lose() {
+  hideCallouts();
   phase = 'lost';
   endKillCam();
   sfx.lose();
@@ -3324,10 +3827,12 @@ function step(dt: number, realDt = dt) {
     for (const bl of ready) explode(bl);
 
     updateBalls(dt);
+    updateGrumpkins(dt);
 
     // Anything that drops off the rock is cleared
     for (const b of blocks) {
       if (b.dead) continue;
+      if (b.grump && (b.grump.mode === 'hop' || b.grump.mode === 'flee')) continue;
       const p = b.body.translation();
       if (p.y < fallY || Math.abs(p.x) > 30 || Math.abs(p.z - ROCK_Z) > 30) {
         removeBlock(b, 'fell');
@@ -3357,7 +3862,9 @@ function step(dt: number, realDt = dt) {
     }
     lastRapid = rapidNow;
 
-    if (!blocks.some(isTarget) && platesLeft() === 0 && steelLeft() === 0 && winTimer < 0) {
+    // Kid mode: the level's done when the last Grumpkin is.
+    const done = grumpTotal ? grumpsLeft() === 0 : !blocks.some(isTarget) && platesLeft() === 0 && steelLeft() === 0;
+    if (done && winTimer < 0) {
       winTimer = 1.2;
       sfx.win();
       confetti();
@@ -3370,7 +3877,7 @@ function step(dt: number, realDt = dt) {
     if (winTimer >= 0) {
       winTimer -= dt;
       if (winTimer <= 0) win();
-    } else if (ammo <= 0 && !rapidNow && balls.length === 0 && blasts.length === 0) {
+    } else if (!saveData.kidMode && ammo <= 0 && !rapidNow && balls.length === 0 && blasts.length === 0) {
       // Out of ammo: give the tower a moment to topple before calling it.
       loseWait += dt;
       const moving = blocks.some((b) => {
@@ -3536,6 +4043,11 @@ async function boot() {
 
 void boot();
 
+// Keep a copy of the game on the device so it plays with no internet.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
+
 // Handy for testing in the console: shootyGun.level(5)
 (window as unknown as { shootyGun: object }).shootyGun = {
   level(n: number) {
@@ -3550,6 +4062,18 @@ void boot();
   advance(seconds: number) {
     for (let i = 0; i < Math.round(seconds * 60); i++) tick(STEP);
   },
+  /** Grumpkins left, how many are still to come out, and whether they're allowed to misbehave. */
+  grumps(lively?: boolean) {
+    if (lively !== undefined) grumpsLively = lively;
+    const boss = blocks.find((b) => b.grump?.boss && !b.dead);
+    return { left: grumpsLeft(), total: grumpTotal, queue: grumpQueue, modes: grumpsUp().map((b) => b.grump!.mode), boss: boss ? boss.grump!.hits : 0 };
+  },
+  /** Sends one off with a present right now. */
+  steal() {
+    const b = grumpsUp().find((q) => !q.grump!.boss && q.grump!.mode === 'idle');
+    return !!b && steal(b);
+  },
+  musicInfo,
   save() {
     return JSON.parse(JSON.stringify(saveData));
   },

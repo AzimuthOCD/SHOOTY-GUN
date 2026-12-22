@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as tex from './textures';
 
 // World units: 1 unit = 1 block. y is up, the tower sits down the -z axis.
@@ -533,6 +534,8 @@ function range(z: number, height: number, color: string, seed: number) {
     const big = Math.sin(x * Math.PI * (3 + seed % 3) + seed) * 0.35 + Math.sin(x * Math.PI * 9 + seed * 2) * 0.18;
     peaks.push(height * (0.55 + big + (rnd() - 0.5) * 0.35));
   }
+  // How far back the ridge leans at each peak: neighbours share it, so no sky shows between them.
+  const lean = peaks.map(() => z - 30 - rnd() * 40);
   const pos: number[] = [];
   const col: number[] = [];
   const base = new THREE.Color(color);
@@ -544,9 +547,10 @@ function range(z: number, height: number, color: string, seed: number) {
     const y1 = Math.max(10, peaks[i + 1]);
     // Each segment is a pair of triangles from the ground up to the ridge, leaning back a touch.
     const zb = z + 40;
-    const zt = z - 30 - rnd() * 40;
+    const z0 = lean[i];
+    const z1 = lean[i + 1];
     const lit = base.clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.08 + (i % 2 ? 0.03 : -0.02));
-    pos.push(x0, -2, zb, x1, -2, zb, x0, y0, zt, x1, -2, zb, x1, y1, zt, x0, y0, zt);
+    pos.push(x0, -2, zb, x1, -2, zb, x0, y0, z0, x1, -2, zb, x1, y1, z1, x0, y0, z0);
     for (let k = 0; k < 6; k++) {
       const top = k === 2 || k === 4 || k === 5;
       const c = top ? lit : foot;
@@ -664,14 +668,61 @@ function starGeometry(outer: number, inner: number) {
 // Kid mode turns the desert into Christmas Eve: dusk, snow, lights and presents.
 const xmas = new THREE.Group();
 xmas.visible = false;
-xmas.add(xmas);
+scene.add(xmas);
+
+// Every separate little mesh is another trip to the graphics chip. Baking glues all the plain
+// coloured parts of a thing into one mesh, with the colours painted onto the corners.
+const bakedMat = toon({ vertexColors: true });
+bakedMat.userData.shared = true;
+const isPlain = (m: THREE.Material) => (m as THREE.MeshToonMaterial).isMeshToonMaterial && !(m as THREE.MeshToonMaterial).map && !m.transparent;
+/** One geometry holding every mesh under `root` (in root's own frame), coloured by its material. */
+function bakeGeo(root: THREE.Object3D, meshes: THREE.Mesh[], colored = true) {
+  root.updateWorldMatrix(true, true);
+  const inv = root.matrixWorld.clone().invert();
+  const geos = meshes.map((m) => {
+    const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.attributes.position);
+    g.setAttribute('normal', src.attributes.normal);
+    g.applyMatrix4(inv.clone().multiply(m.matrixWorld));
+    if (colored) {
+      const c = (m.material as THREE.MeshToonMaterial).color;
+      const col = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < col.length; i += 3) col.set([c.r, c.g, c.b], i);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    return g;
+  });
+  return mergeGeometries(geos)!;
+}
+/** Swaps everything under `root` for a handful of baked meshes. `keep` stays as it is. */
+function bake(root: THREE.Object3D, keep: THREE.Object3D[] = []) {
+  const plain: THREE.Mesh[] = [];
+  const rest = new Map<THREE.Material, THREE.Mesh[]>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || keep.includes(m)) return;
+    const mat = m.material as THREE.Material;
+    if (isPlain(mat)) plain.push(m);
+    else rest.set(mat, [...(rest.get(mat) ?? []), m]);
+  });
+  const out: THREE.Mesh[] = [];
+  if (plain.length) {
+    const m = new THREE.Mesh(bakeGeo(root, plain), bakedMat);
+    m.castShadow = plain.some((x) => x.castShadow);
+    out.push(m);
+  }
+  for (const [mat, ms] of rest) out.push(new THREE.Mesh(bakeGeo(root, ms, false), mat));
+  root.clear();
+  root.add(...out, ...keep);
+}
 const starMeshes: THREE.Mesh[] = [];
 
 // Twinkling bulbs share four glowing materials whose brightness pulses out of step.
 const BULB_COLORS = ['#ff4f5e', '#ffd23f', '#3ee07c', '#4fb3ff'];
 const bulbMats = BULB_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c }));
 const bulbBase = BULB_COLORS.map((c) => new THREE.Color(c));
-const bulbGeo = new THREE.SphereGeometry(0.09, 8, 6);
+const bulbGeo = new THREE.IcosahedronGeometry(0.1, 0);
 let bulbCount = 0;
 
 function bulb(parent: THREE.Object3D, x: number, y: number, z: number, scale = 1) {
@@ -692,7 +743,7 @@ function addLightSpiral(parent: THREE.Object3D, radius: number, y0: number, y1: 
 
 // Smooth toon snowball (used for the desert snowman).
 function tumbleweed(r: number, color: string) {
-  return new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), toon({ color }));
+  return new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10), toon({ color }));
 }
 
 /** A desert snowman: three white-painted tumbleweeds in a cowboy hat. */
@@ -736,6 +787,7 @@ function tumbleweedSnowman(x: number, z: number, rotY: number) {
   }
   g.add(nose, scarf, brim, crown, band);
   g.traverse((o) => (o.castShadow = true));
+  bake(g);
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   xmas.add(g);
@@ -772,6 +824,7 @@ function tumbleweedTree(x: number, z: number, scale: number) {
   star.position.y = 6.3;
   starMeshes.push(star);
   g.add(star);
+  bake(g, [star]);
   g.position.set(x, 0, z);
   g.scale.setScalar(scale);
   xmas.add(g);
@@ -794,33 +847,38 @@ const glowTex = (() => {
   g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 })();
-const glowMat = new THREE.SpriteMaterial({
+const glowMat = new THREE.PointsMaterial({
   map: glowTex,
+  size: 1.15,
   transparent: true,
   opacity: 0.55,
   depthWrite: false,
   blending: THREE.AdditiveBlending,
 });
-const glows: THREE.Sprite[] = [];
-function luminaria(x: number, z: number) {
-  const bag = new THREE.Mesh(bagGeo, bagMat);
-  bag.position.set(x, 0.275, z);
-  const top = new THREE.Mesh(bagTopGeo, bagTopMat);
-  top.rotation.x = -Math.PI / 2;
-  top.position.set(x, 0.556, z);
-  const glow = new THREE.Sprite(glowMat);
-  glow.position.set(x, 0.5, z);
-  glow.scale.setScalar(1.15);
-  glows.push(glow);
-  xmas.add(bag, top, glow);
-}
-for (let z = 0.5; z > ROCK_Z + 2; z -= 2.2) {
-  luminaria(-3.6, z);
-  luminaria(3.6, z);
-}
-for (let i = 0; i < 10; i++) {
-  const a = (i / 10) * Math.PI * 2;
-  luminaria(Math.cos(a) * 6.5, ROCK_Z + Math.sin(a) * 4);
+{
+  const lanterns = new THREE.Group();
+  const glows: number[] = [];
+  const luminaria = (x: number, z: number) => {
+    const bag = new THREE.Mesh(bagGeo, bagMat);
+    bag.position.set(x, 0.275, z);
+    const top = new THREE.Mesh(bagTopGeo, bagTopMat);
+    top.rotation.x = -Math.PI / 2;
+    top.position.set(x, 0.556, z);
+    lanterns.add(bag, top);
+    glows.push(x, 0.5, z);
+  };
+  for (let z = 0.5; z > ROCK_Z + 2; z -= 2.2) {
+    luminaria(-3.6, z);
+    luminaria(3.6, z);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    luminaria(Math.cos(a) * 6.5, ROCK_Z + Math.sin(a) * 4);
+  }
+  bake(lanterns);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(glows, 3));
+  xmas.add(lanterns, new THREE.Points(geo, glowMat));
 }
 
 tumbleweedSnowman(-10.5, -8, 0.6);
@@ -873,21 +931,24 @@ const snow = new THREE.Points(
 xmas.add(snow);
 
 // Lights wound round the junipers near the rock
+const treeLights = new THREE.Group();
+xmas.add(treeLights);
 for (const [x, z, sc] of juniperSpots) {
   if (Math.abs(x) + Math.abs(z) > 70) continue;
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   g.scale.setScalar(sc);
   addLightSpiral(g, 0.75, 0.6, 2.3, 2.5, 16);
-  xmas.add(g);
+  treeLights.add(g);
 }
+bake(treeLights);
 
 function updateXmas(dt: number, t: number) {
   bulbMats.forEach((m, i) => {
     const k = 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.2 + i * 1.6));
     m.color.copy(bulbBase[i]).multiplyScalar(k);
   });
-  glows.forEach((g, i) => g.scale.setScalar(1.15 + Math.sin(t * 7 + i * 2.3) * 0.08 + Math.sin(t * 13 + i) * 0.04));
+  glowMat.size = 1.15 + Math.sin(t * 7) * 0.06 + Math.sin(t * 13) * 0.03;
   starMeshes.forEach((s) => (s.rotation.y = t * 0.8));
   const p = snowGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < SNOW; i++) {
@@ -1278,7 +1339,7 @@ const furGeo = (() => {
   g.computeVertexNormals();
   return g;
 })();
-const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
+const sphereGeo = new THREE.SphereGeometry(1, 10, 7);
 const coneGeo = new THREE.ConeGeometry(1, 1, 8);
 const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
 const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -1386,6 +1447,8 @@ function present(parent: THREE.Object3D, x: number, y: number, z: number, s: num
   parent.add(part(cubeGeo, GM.gold, x, y, z, s * 0.18, s * 0.87, s * 1.02));
 }
 
+/** Pass as `variant` for the big one with the crown. */
+export const BOSS_POSE = 99;
 export const GRUMP_POSES = ['sack', 'lights', 'tree', 'stockings', 'ornament', 'candy', 'star', 'present'] as const;
 const grumps = new Set<THREE.Object3D>();
 
@@ -1394,23 +1457,74 @@ const grumps = new Set<THREE.Object3D>();
 function makeGrump(w: number, h: number, d: number, pose: number): THREE.Mesh {
   // The mesh itself is an invisible box the size of the collider; the creature hangs off it.
   const holder = new THREE.Mesh(boxGeo(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
-  // Everything below is drawn one unit tall
+  const look = grumpLook(pose);
   const g = new THREE.Group();
   g.scale.setScalar(h);
   g.position.y = -h / 2;
   holder.add(g);
+  const add = (geo: THREE.BufferGeometry, mat = bakedMat as THREE.Material) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = mat === bakedMat;
+    g.add(m);
+    return m;
+  };
+  add(look.body);
+  add(grumpEdgeGeo, grumpEdge);
+  const head = add(look.head);
+  head.position.y = HEAD_Y;
+  const anim = add(look.loot);
+  holder.userData.grump = { head, anim, body: g, h, phase: Math.random() * 6, squash: 1, spin: 0, puff: 1 } satisfies GrumpRig;
+  grumps.add(holder);
+  return holder;
+}
+interface GrumpRig {
+  head: THREE.Mesh;
+  anim: THREE.Mesh;
+  body: THREE.Group;
+  h: number;
+  phase: number;
+  /** 1 standing, less when ducking. */
+  squash: number;
+  spin: number;
+  /** Over 1 for a moment when a boss gets hit. */
+  puff: number;
+}
+/** Squash it down (feet stay put), turn it, or puff it up. */
+export function poseGrump(mesh: THREE.Object3D, squash: number, spin = 0, puff = 1) {
+  const rig = mesh.userData.grump as GrumpRig | undefined;
+  if (rig) Object.assign(rig, { squash, spin, puff });
+}
+const stolen = new THREE.Group();
+let stolenGeo: THREE.BufferGeometry | null = null;
+/** Puts a stolen present up over its head. */
+export function giveLoot(mesh: THREE.Object3D) {
+  const rig = mesh.userData.grump as GrumpRig | undefined;
+  if (!rig) return;
+  if (!stolenGeo) {
+    present(stolen, 0, 1.1, 0, 0.45, 0);
+    stolenGeo = bakeGeo(stolen, stolen.children as THREE.Mesh[]);
+  }
+  rig.anim.geometry = stolenGeo;
+}
+
+const HEAD_Y = 0.6;
+const grumpEdgeGeo = furGeo.clone().scale(0.35, 0.43, 0.26).translate(0, 0.47, 0);
+const grumpLooks = new Map<number, { body: THREE.BufferGeometry; head: THREE.BufferGeometry; loot: THREE.BufferGeometry }>();
+/** Each kind of Grumpkin is modelled once from its parts, one unit tall with its feet at 0,
+ *  then baked: body, head and loot, so each can still move on its own. */
+function grumpLook(pose: number) {
+  const boss = pose === BOSS_POSE;
+  const key = boss ? pose : pose % GRUMP_POSES.length;
+  const had = grumpLooks.get(key);
+  if (had) return had;
+  const g = new THREE.Group();
   // Big flat feet
   for (const sx of [-1, 1]) g.add(part(sphereGeo, GM.horn, sx * 0.15, 0.05, 0.08, 0.13, 0.06, 0.16));
   // The body, a paler belly, and a dark edge all round
   g.add(part(furGeo, GM.fur, 0, 0.47, 0, 0.32, 0.4, 0.24));
-  const edge = part(furGeo, grumpEdge, 0, 0.47, 0, 0.35, 0.43, 0.26);
-  edge.castShadow = false;
-  g.add(edge);
   g.add(part(sphereGeo, GM.belly, 0, 0.27, 0.1, 0.21, 0.19, 0.14));
   // The face turns on its own so it can glance about
   const head = new THREE.Group();
-  head.position.set(0, 0.6, 0);
-  g.add(head);
   for (const sx of [-1, 1]) {
     // Stubby horns
     const horn = part(coneGeo, GM.horn, sx * 0.21, 0.28, 0, 0.07, 0.22, 0.07);
@@ -1428,9 +1542,21 @@ function makeGrump(w: number, h: number, d: number, pose: number): THREE.Mesh {
   }
   head.add(part(cubeGeo, GM.mouth, 0, -0.15, 0.215, 0.27, 0.05, 0.06));
 
-  const name = GRUMP_POSES[pose % GRUMP_POSES.length];
+  if (boss) {
+    // A lopsided gold crown, jewels and all
+    const crown = new THREE.Group();
+    crown.position.set(0, 0.27, 0);
+    crown.rotation.z = -0.12;
+    crown.add(part(limbGeo, GM.gold, 0, 0.03, 0, 0.17, 0.09, 0.15));
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + Math.PI / 2;
+      crown.add(part(coneGeo, GM.gold, Math.cos(a) * 0.14, 0.13, Math.sin(a) * 0.12, 0.05, 0.13, 0.05));
+    }
+    for (const x of [-0.09, 0, 0.09]) crown.add(part(sphereGeo, x ? GIFT_BITS[1] : GM.ornament, x, 0.03, 0.15, 0.028));
+    head.add(crown);
+  }
+  const name = boss ? 'candy' : GRUMP_POSES[key];
   const anim = new THREE.Group();
-  g.add(anim);
   const arms = (l: THREE.Vector3, r: THREE.Vector3) => {
     limb(g, V(-0.28, 0.45, 0.04), l, 0.05);
     limb(g, V(0.28, 0.45, 0.04), r, 0.05);
@@ -1490,29 +1616,65 @@ function makeGrump(w: number, h: number, d: number, pose: number): THREE.Mesh {
     arms(V(-0.2, 0.24, 0.3), V(0.2, 0.24, 0.3));
     present(loot(0, 0.24, 0.3, 1), 0, 0, 0, 0.32, 0);
   }
-  holder.userData.grump = { head, anim, body: g, h, phase: Math.random() * 6 };
-  grumps.add(holder);
-  return holder;
+  const geo = (o: THREE.Object3D) => {
+    const ms: THREE.Mesh[] = [];
+    o.traverse((m) => (m as THREE.Mesh).isMesh && ms.push(m as THREE.Mesh));
+    return bakeGeo(o, ms);
+  };
+  const look = { body: geo(g), head: geo(head), loot: geo(anim) };
+  grumpLooks.set(key, look);
+  return look;
 }
 
 /** Sneaky little moves: they glance side to side, breathe, and jiggle the loot. */
 function updateGrumps(t: number) {
   for (const m of grumps) {
-    const gd = m.userData.grump;
+    const gd = m.userData.grump as GrumpRig;
     gd.head.rotation.y = Math.sin(t * 1.3 + gd.phase) * 0.22;
-    gd.body.scale.y = gd.h * (1 + Math.sin(t * 3 + gd.phase) * 0.025);
+    const wide = gd.h * gd.puff * (1 + (1 - gd.squash) * 0.35);
+    gd.body.scale.set(wide, gd.h * gd.puff * gd.squash * (1 + Math.sin(t * 3 + gd.phase) * 0.025), wide);
+    gd.body.rotation.y = gd.spin;
     gd.anim.position.y = Math.abs(Math.sin(t * 3 + gd.phase)) * 0.03;
   }
 }
 
 const giftMaps = tex.giftTextures();
-const ribbonMats = tex.RIBBON_COLORS.map((c) => {
-  const m = toon({ color: c });
+const giftMats = giftMaps.map((map) => {
+  const m = toon({ map });
   m.userData.shared = true;
   return m;
 });
-const bowGeo = new THREE.TorusGeometry(0.13, 0.05, 8, 16);
-const knotGeo = new THREE.SphereGeometry(0.07, 10, 8);
+const bowGeos = new Map<string, THREE.BufferGeometry>();
+/** Two loops and a knot for the top of a present h tall. Its texture coordinates all point at the
+ *  middle of the wrap, where the ribbons cross, so it comes out in the ribbon's colour. */
+function bowGeo(h: number) {
+  const key = h.toFixed(3);
+  let g = bowGeos.get(key);
+  if (!g) {
+    const loops = [-1, 1].map((side) => {
+      const m = new THREE.Object3D();
+      m.position.set(side * 0.12, h / 2 + 0.08, 0);
+      m.rotation.set(0, Math.PI / 2, side * 0.6);
+      m.scale.set(1, 1, 0.6);
+      m.updateMatrix();
+      return new THREE.TorusGeometry(0.13, 0.05, 4, 8).applyMatrix4(m.matrix);
+    });
+    g = mergeGeometries([...loops, new THREE.SphereGeometry(0.07, 6, 4).translate(0, h / 2 + 0.04, 0)])!;
+    (g.attributes.uv.array as Float32Array).fill(0.5);
+    bowGeos.set(key, g);
+  }
+  return g;
+}
+const giftGeos = new Map<string, THREE.BufferGeometry>();
+function giftGeo(w: number, h: number, d: number) {
+  const key = `${w.toFixed(3)}x${h.toFixed(3)}x${d.toFixed(3)}`;
+  let g = giftGeos.get(key);
+  if (!g) {
+    g = mergeGeometries([boxGeo(w, h, d), bowGeo(h).toNonIndexed()])!;
+    giftGeos.set(key, g);
+  }
+  return g;
+}
 
 export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number, variant = 0): THREE.Mesh {
   let mesh: THREE.Mesh;
@@ -1521,18 +1683,9 @@ export function makeBlockMesh(kind: BlockKind, w: number, h: number, d: number, 
   } else if (xmasOn && (kind === 'crate' || kind === 'tall')) {
     // Kid mode: a present, random wrap, matching bow on top
     const i = Math.floor(Math.random() * giftMaps.length);
-    mesh = new THREE.Mesh(boxGeo(w, h, d), toon({ map: giftMaps[i] }));
+    mesh = new THREE.Mesh(giftGeo(w, h, d), giftMats[i]);
     mesh.userData.color = tex.PAPER_COLORS[i];
-    for (const side of [-1, 1]) {
-      const loop = new THREE.Mesh(bowGeo, ribbonMats[i]);
-      loop.position.set(side * 0.12, h / 2 + 0.08, 0);
-      loop.rotation.set(0, Math.PI / 2, side * 0.6);
-      loop.scale.set(1, 1, 0.6);
-      mesh.add(loop);
-    }
-    const knot = new THREE.Mesh(knotGeo, ribbonMats[i]);
-    knot.position.y = h / 2 + 0.04;
-    mesh.add(knot);
+    mesh.userData.bow = true;
   } else if (kind === 'barrel') {
     const side = toon({ map: blockMaps.barrelSide });
     const top = toon({ map: blockMaps.barrelTop });
@@ -1673,6 +1826,19 @@ tracerGeo.rotateX(Math.PI / 2);
 tracerGeo.translate(0, 0, -0.5);
 const tracerMat = new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
 tracerMat.userData.shared = true;
+/** Dress up the shots and the rifle with what's switched on in the shop. */
+export function setSkins(ball: string, trail: string, gun: string) {
+  const plain = ball === '#9aa0ab';
+  ironMat.color.set(ball);
+  ironMat.metalness = plain || ball === '#ffc21a' ? 0.35 : 0.05;
+  ironMat.emissive.set(plain ? '#000000' : ball);
+  ironMat.emissiveIntensity = 0.35;
+  rainbowTrail = trail === 'rainbow';
+  if (!rainbowTrail) tracerMat.color.set(trail);
+  gunBlack.color.set(gun);
+  gunSteel.color.set(gun === '#1d1f23' ? '#3a3d43' : gun).multiplyScalar(gun === '#1d1f23' ? 1 : 0.8);
+}
+let rainbowTrail = false;
 export function makeTracer(r: number) {
   const m = new THREE.Mesh(tracerGeo, tracerMat);
   m.scale.set(r * 0.8, r * 0.8, 1);
@@ -1721,6 +1887,8 @@ export function setMuzzleY(y: number) {
 // How much the barrel turns toward the aim. Tiny, so it barely moves.
 const AIM_FOLLOW = 0.04;
 
+const gunSteel = toon({ color: '#3a3d43' });
+const gunBlack = toon({ color: '#1d1f23' });
 function buildGun(): GunRig {
   const outer = new THREE.Group();
   scene.add(outer);
@@ -1729,8 +1897,8 @@ function buildGun(): GunRig {
   body.rotation.order = 'YXZ';
   outer.add(body);
 
-  const steel = toon({ color: '#3a3d43' });
-  const black = toon({ color: '#1d1f23' });
+  const steel = gunSteel;
+  const black = gunBlack;
   const ink = new THREE.MeshBasicMaterial({ color: '#08080a' });
   const along = (g: THREE.BufferGeometry) => g.rotateX(Math.PI / 2);
 
@@ -1947,6 +2115,7 @@ export function updateEffects(dt: number, t: number) {
 
   if (xmas.visible) updateXmas(dt, t);
   updateGrumps(t);
+  if (rainbowTrail) tracerMat.color.setHSL((t * 0.9) % 1, 1, 0.6);
   clouds.forEach((c, i) => {
     c.position.x += dt * (1 + i * 0.3);
     if (c.position.x > 110) c.position.x = -110;
@@ -2174,6 +2343,7 @@ function ownGeometry(mesh: THREE.Mesh, kind: BlockKind): boolean {
     return false;
   } else {
     g = dentableBox(w, h, d);
+    if (mesh.userData.bow) g = mergeGeometries([g, bowGeo(h)])!;
   }
   mesh.geometry = g;
   mesh.userData.ownGeo = true;

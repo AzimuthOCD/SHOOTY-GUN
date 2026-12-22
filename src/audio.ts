@@ -2,6 +2,7 @@
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let mix: AudioNode | null = null;
 let verb: GainNode | null = null;
 /** Saturation bus: explosions run through it so the low end growls instead of sounding like a test tone. */
 let drive: GainNode | null = null;
@@ -29,6 +30,7 @@ export function unlockAudio() {
     comp.attack.value = 0.003;
     comp.release.value = 0.15;
     comp.connect(ctx.destination);
+    mix = comp;
     master = ctx.createGain();
     master.gain.value = 0.55;
     master.connect(comp);
@@ -59,6 +61,17 @@ export function unlockAudio() {
     drive.connect(shaper).connect(after).connect(master);
   }
   if (ctx.state === 'suspended') void ctx.resume();
+}
+
+/** Where the music plugs in, once sound has been unlocked. */
+export function audioOut() {
+  return ctx && mix ? { ctx, out: mix } : null;
+}
+/** Silence everything while the game is in the background. */
+export function sleepAudio(asleep: boolean) {
+  if (!ctx) return;
+  if (asleep) void ctx.suspend().catch(() => {});
+  else void ctx.resume().catch(() => {});
 }
 
 function ready(): boolean {
@@ -326,6 +339,15 @@ export const sfx = {
     [392, 370, 349].forEach((f, i) => tone(f, f * 0.97, 0.28, 'sawtooth', 0.08, i * 0.3));
     for (let i = 0; i < 6; i++) tone(330, 320, 0.12, 'sawtooth', 0.07, 0.9 + i * 0.1);
     hiss(1.4, 'lowpass', 800, 300, 1, 0.04);
+  },
+  /** A Grumpkin snickering at you. */
+  giggle(deep = false) {
+    const k = deep ? 0.55 : 1;
+    for (let i = 0; i < 4; i++) tone(vary(430 * k) * (1 - i * 0.05), 330 * k, 0.09, 'square', 0.05, i * 0.1, 0.2);
+  },
+  /** Boing: a Grumpkin on the hop. */
+  hop() {
+    tone(vary(180), 420, 0.16, 'sine', 0.16);
   },
   click() {
     tone(vary(1100, 0.03), 700, 0.04, 'triangle', 0.12);
