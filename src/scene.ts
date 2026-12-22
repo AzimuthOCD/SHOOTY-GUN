@@ -42,7 +42,7 @@ export const BLOCK_COLORS: Record<BlockKind, string> = {
   log: '#8a5a2b',
   beam: '#b9b4ab',
   tall: '#a4472f',
-  grump: '#6dbb3c',
+  grump: '#1fd6c8',
 };
 
 // Colours for the win confetti
@@ -1255,7 +1255,7 @@ export function roofPoints(w: number, h: number, d: number) {
 }
 
 // ---------------------------------------------------------------- Grumpkins (kid mode)
-// Grumpy green furballs out to steal Christmas. Each one is up to something: lugging a
+// Round turquoise monsters with horns and tusks, out to steal Christmas. Each one is up to something: lugging a
 // sack of presents, pulling down the lights, swiping the tree, the stockings, the star.
 
 const furGeo = (() => {
@@ -1288,9 +1288,11 @@ function gmat(color: string, extra: THREE.MeshToonMaterialParameters = {}) {
   return m;
 }
 const GM = {
-  fur: gmat('#6dbb3c'),
-  furDark: gmat('#3f7d24'),
-  eye: gmat('#ffe95c'),
+  fur: gmat('#1fd6c8'),
+  belly: gmat('#b8fff2'),
+  horn: gmat('#ff8a1f'),
+  brow: gmat('#4b2a8c'),
+  eye: gmat('#ffffff'),
   pupil: gmat('#1d1a16'),
   mouth: gmat('#3a1420'),
   tooth: gmat('#fffbe6'),
@@ -1306,6 +1308,12 @@ const GM = {
   wire: gmat('#24402a'),
   cane: gmat('#fff7f2'),
 };
+// A dark edge round the body, so they pop out from the presents behind them
+const grumpEdge = new THREE.MeshBasicMaterial({ color: '#1b1240', side: THREE.BackSide });
+grumpEdge.userData.shared = true;
+const tinyStarGeo = starGeometry(0.06, 0.025);
+const bigStarGeo = starGeometry(0.2, 0.09);
+const hookGeo = new THREE.TorusGeometry(0.07, 0.03, 6, 12, Math.PI);
 const GIFT_BITS = ['#d62839', '#2f6fd6', '#1f9d55', '#ffc21a'].map((c) => gmat(c));
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx: number, sy = sx, sz = sx) {
@@ -1356,7 +1364,7 @@ function littleTree(parent: THREE.Object3D, x: number, y: number, z: number, s: 
     const a = i * 2.1;
     g.add(part(sphereGeo, bulbMats[i % bulbMats.length], Math.cos(a) * 0.12, 0.18 + i * 0.05, Math.sin(a) * 0.12, 0.022));
   }
-  const star = part(starGeometry(0.06, 0.025), GM.gold, 0, 0.63, 0, 1);
+  const star = part(tinyStarGeo, GM.gold, 0, 0.63, 0, 1);
   g.add(star);
   g.position.set(x, y, z);
   g.scale.setScalar(s);
@@ -1381,135 +1389,119 @@ function present(parent: THREE.Object3D, x: number, y: number, z: number, s: num
 export const GRUMP_POSES = ['sack', 'lights', 'tree', 'stockings', 'ornament', 'candy', 'star', 'present'] as const;
 const grumps = new Set<THREE.Object3D>();
 
-/** A Grumpkin about `h` tall, feet at -h/2. pose picks what it's up to. */
+/** A Grumpkin `h` tall, feet at -h/2: one round body that's nearly all face, so it reads
+ *  from across the range. pose picks what it's up to. */
 function makeGrump(w: number, h: number, d: number, pose: number): THREE.Mesh {
   // The mesh itself is an invisible box the size of the collider; the creature hangs off it.
   const holder = new THREE.Mesh(boxGeo(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
+  // Everything below is drawn one unit tall
   const g = new THREE.Group();
-  const s = h / 0.95;
-  g.scale.setScalar(s);
+  g.scale.setScalar(h);
   g.position.y = -h / 2;
   holder.add(g);
-  // Legs, tiptoeing
-  for (const sx of [-1, 1]) {
-    limb(g, V(sx * 0.08, 0.3, 0), V(sx * 0.1, 0.07, 0.02), 0.045, GM.furDark);
-    g.add(part(furGeo, GM.furDark, sx * 0.1, 0.04, 0.06, 0.07, 0.045, 0.1));
-  }
-  // A pear-shaped body, darker belly fur
-  g.add(part(furGeo, GM.fur, 0, 0.42, 0, 0.21, 0.23, 0.17));
-  g.add(part(furGeo, GM.furDark, 0, 0.38, 0.09, 0.13, 0.15, 0.09));
-  // The head turns on its own so it can glance about
+  // Big flat feet
+  for (const sx of [-1, 1]) g.add(part(sphereGeo, GM.horn, sx * 0.15, 0.05, 0.08, 0.13, 0.06, 0.16));
+  // The body, a paler belly, and a dark edge all round
+  g.add(part(furGeo, GM.fur, 0, 0.47, 0, 0.32, 0.4, 0.24));
+  const edge = part(furGeo, grumpEdge, 0, 0.47, 0, 0.35, 0.43, 0.26);
+  edge.castShadow = false;
+  g.add(edge);
+  g.add(part(sphereGeo, GM.belly, 0, 0.27, 0.1, 0.21, 0.19, 0.14));
+  // The face turns on its own so it can glance about
   const head = new THREE.Group();
-  head.position.set(0, 0.7, 0.01);
+  head.position.set(0, 0.6, 0);
   g.add(head);
-  head.add(part(furGeo, GM.fur, 0, 0, 0, 0.19, 0.17, 0.16));
-  // Tufty pointed ears
   for (const sx of [-1, 1]) {
-    const ear = part(coneGeo, GM.fur, sx * 0.19, 0.04, 0, 0.05, 0.14, 0.04);
-    ear.rotation.z = -sx * 1.15;
-    head.add(ear);
-  }
-  // Narrow yellow eyes under heavy sloping brows, looking off to the side
-  for (const sx of [-1, 1]) {
-    head.add(part(sphereGeo, GM.eye, sx * 0.068, 0.03, 0.13, 0.056, 0.04, 0.032));
-    head.add(part(sphereGeo, GM.pupil, sx * 0.068 + 0.022, 0.026, 0.158, 0.02));
-    const brow = part(cubeGeo, GM.furDark, sx * 0.068, 0.075, 0.14, 0.085, 0.022, 0.03);
-    brow.rotation.z = sx * -0.45;
+    // Stubby horns
+    const horn = part(coneGeo, GM.horn, sx * 0.21, 0.28, 0, 0.07, 0.22, 0.07);
+    horn.rotation.z = -sx * 0.45;
+    head.add(horn);
+    // Huge round eyes
+    head.add(part(sphereGeo, GM.eye, sx * 0.115, 0.05, 0.19, 0.105, 0.115, 0.07));
+    head.add(part(sphereGeo, GM.pupil, sx * 0.1, 0.035, 0.25, 0.045, 0.055, 0.025));
+    // One grumpy eyebrow, pinched in the middle
+    const brow = part(cubeGeo, GM.brow, sx * 0.1, 0.155, 0.23, 0.22, 0.055, 0.06);
+    brow.rotation.z = sx * 0.35;
     head.add(brow);
+    // Tusks poking up out of an underbite
+    head.add(part(coneGeo, GM.tooth, sx * 0.09, -0.115, 0.25, 0.03, 0.08, 0.03));
   }
-  // A sly grin, wide across the face, with a few teeth
-  const grin = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 6, 14, Math.PI), GM.mouth);
-  grin.rotation.z = Math.PI;
-  grin.position.set(0, -0.025, 0.135);
-  grin.scale.set(1, 0.6, 1);
-  head.add(grin);
-  for (const tx of [-0.04, 0.04]) head.add(part(cubeGeo, GM.tooth, tx, -0.08, 0.142, 0.022, 0.02, 0.012));
-  head.add(part(sphereGeo, GM.furDark, 0, 0.0, 0.16, 0.025));
-  // A floppy knit cap with a pompom
-  const cap = part(coneGeo, GM.hat, 0.03, 0.2, -0.02, 0.15, 0.24, 0.14);
-  cap.rotation.z = -0.5;
-  head.add(cap);
-  head.add(part(sphereGeo, GM.white, 0.15, 0.27, -0.02, 0.04));
-  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 6, 16), GM.white);
-  cuff.rotation.set(Math.PI / 2, 0.2, 0);
-  cuff.position.set(0, 0.11, -0.01);
-  cuff.scale.set(1.05, 0.95, 1);
-  head.add(cuff);
+  head.add(part(cubeGeo, GM.mouth, 0, -0.15, 0.215, 0.27, 0.05, 0.06));
 
-  const sh = (sx: number) => V(sx * 0.17, 0.52, 0);
   const name = GRUMP_POSES[pose % GRUMP_POSES.length];
   const anim = new THREE.Group();
   g.add(anim);
+  const arms = (l: THREE.Vector3, r: THREE.Vector3) => {
+    limb(g, V(-0.28, 0.45, 0.04), l, 0.05);
+    limb(g, V(0.28, 0.45, 0.04), r, 0.05);
+  };
+  // Loot is built small, then blown up so it reads at a glance.
+  const loot = (x: number, y: number, z: number, k: number) => {
+    const l = new THREE.Group();
+    l.position.set(x, y, z);
+    l.scale.setScalar(k);
+    anim.add(l);
+    return l;
+  };
   if (name === 'sack') {
     // A bulging sack of stolen presents over one shoulder
-    limb(g, sh(1), V(0.2, 0.72, -0.06), 0.035);
-    limb(g, sh(-1), V(-0.2, 0.36, 0.08), 0.035);
-    anim.add(part(furGeo, GM.sack, 0.17, 0.78, -0.2, 0.2, 0.22, 0.18));
-    anim.add(part(furGeo, GM.sackDark, 0.2, 0.99, -0.13, 0.05));
-    present(anim, 0.1, 0.98, -0.24, 0.1, 0);
-    present(anim, 0.25, 0.97, -0.25, 0.08, 1);
+    arms(V(-0.32, 0.25, 0.14), V(0.36, 0.7, 0));
+    const l = loot(0.33, 0.78, -0.16, 1);
+    l.add(part(furGeo, GM.sack, 0, 0, 0, 0.24, 0.27, 0.2));
+    present(l, -0.1, 0.28, 0, 0.16, 0);
+    present(l, 0.09, 0.27, 0.02, 0.14, 1);
   } else if (name === 'lights') {
-    // Yanking a string of lights down
-    const a = V(-0.3, 0.6, 0.12);
-    const b = V(0.32, 0.72, 0.1);
-    limb(g, sh(-1), a, 0.035);
-    limb(g, sh(1), b, 0.035);
-    bulbString(anim, a, b, 0.14);
-    bulbString(anim, b, V(0.42, 0.2, 0.05), 0.04);
+    // Yanking down a string of lights
+    const a = V(-0.4, 0.3, 0.26);
+    const b = V(0.4, 0.42, 0.26);
+    arms(a, b);
+    const l = loot(0, 0, 0, 1);
+    bulbString(l, a, b, 0.16);
+    bulbString(l, b, V(0.46, 0.02, 0.2), 0.03);
+    for (const c of l.children) if ((c as THREE.Mesh).geometry === sphereGeo) c.scale.multiplyScalar(1.6);
   } else if (name === 'tree') {
     // Making off with the Christmas tree under one arm
-    limb(g, sh(-1), V(-0.27, 0.42, 0.07), 0.035);
-    limb(g, sh(1), V(0.08, 0.36, 0.17), 0.035);
-    littleTree(anim, -0.23, 0.14, 0.06, 0.85, -0.95);
+    arms(V(-0.3, 0.3, 0.2), V(0.2, 0.24, 0.27));
+    littleTree(loot(-0.08, 0.2, 0.26, 1.15), 0, 0, 0, 1, 1.15);
   } else if (name === 'stockings') {
     // Snatched the stockings off the mantel, one in each fist
-    limb(g, sh(-1), V(-0.3, 0.68, 0.06), 0.035);
-    limb(g, sh(1), V(0.3, 0.68, 0.06), 0.035);
-    stocking(anim, -0.31, 0.66, 0.08, 1);
-    stocking(anim, 0.31, 0.66, 0.08, -1);
+    arms(V(-0.39, 0.5, 0.2), V(0.39, 0.5, 0.2));
+    stocking(loot(-0.38, 0.46, 0.25, 1.9), 0, 0, 0, 1);
+    stocking(loot(0.38, 0.46, 0.25, 1.9), 0, 0, 0, -1);
   } else if (name === 'ornament') {
     // A big shiny ornament held up high, about to go smash
-    limb(g, sh(-1), V(-0.1, 0.98, 0.04), 0.035);
-    limb(g, sh(1), V(0.1, 0.98, 0.04), 0.035);
-    anim.add(part(sphereGeo, GM.ornament, 0, 1.1, 0.04, 0.12));
-    anim.add(part(cubeGeo, GM.gold, 0, 1.23, 0.04, 0.05, 0.04, 0.05));
+    arms(V(-0.16, 1.0, 0.02), V(0.16, 1.0, 0.02));
+    const l = loot(0, 1.12, 0, 1);
+    l.add(part(sphereGeo, GM.ornament, 0, 0, 0, 0.17));
+    l.add(part(cubeGeo, GM.gold, 0, 0.18, 0, 0.07, 0.05, 0.07));
   } else if (name === 'candy') {
-    // Swiped a giant candy cane, slung over a shoulder
-    limb(g, sh(1), V(0.18, 0.62, 0.15), 0.035);
-    limb(g, sh(-1), V(-0.21, 0.36, 0.08), 0.035);
-    const c = new THREE.Group();
+    // Swiped a giant candy cane
+    arms(V(-0.33, 0.24, 0.12), V(0.34, 0.45, 0.22));
+    const c = loot(0.37, 0.12, 0.24, 1.35);
     for (let i = 0; i < 8; i++) c.add(part(limbGeo, i % 2 ? GM.hat : GM.cane, 0, i * 0.075, 0, 0.03, 0.075, 0.03));
-    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.03, 6, 12, Math.PI), GM.hat);
-    hook.position.set(0.07, 0.58, 0);
+    const hook = part(hookGeo, GM.hat, -0.07, 0.56, 0, 1);
     c.add(hook);
-    c.position.set(0.18, 0.4, 0.15);
-    c.rotation.z = 0.6;
-    anim.add(c);
   } else if (name === 'star') {
     // Ran off with the star from the top of the tree
-    limb(g, sh(-1), V(-0.12, 0.62, 0.2), 0.035);
-    limb(g, sh(1), V(0.12, 0.62, 0.2), 0.035);
-    const st = part(starGeometry(0.14, 0.06), GM.gold, 0, 0.66, 0.24, 1);
-    anim.add(st);
+    arms(V(-0.17, 0.98, 0.04), V(0.17, 0.98, 0.04));
+    loot(0, 1.14, 0.03, 1).add(part(bigStarGeo, GM.gold, 0, 0, 0, 1));
   } else {
-    // Hugging a stolen present, tiptoeing away
-    limb(g, sh(-1), V(-0.13, 0.48, 0.2), 0.035);
-    limb(g, sh(1), V(0.13, 0.48, 0.2), 0.035);
-    present(anim, 0, 0.45, 0.22, 0.2, 2);
+    // Hugging a stolen present
+    arms(V(-0.2, 0.24, 0.3), V(0.2, 0.24, 0.3));
+    present(loot(0, 0.24, 0.3, 1), 0, 0, 0, 0.32, 0);
   }
-  holder.userData.grump = { head, anim, phase: Math.random() * 6, pose: name };
-  holder.userData.color = '#6dbb3c';
+  holder.userData.grump = { head, anim, body: g, h, phase: Math.random() * 6 };
   grumps.add(holder);
   return holder;
 }
 
-/** Sneaky little moves: heads glance side to side, loot bobs. */
+/** Sneaky little moves: they glance side to side, breathe, and jiggle the loot. */
 function updateGrumps(t: number) {
   for (const m of grumps) {
     const gd = m.userData.grump;
-    gd.head.rotation.y = Math.sin(t * 1.3 + gd.phase) * 0.45;
-    gd.head.rotation.z = Math.sin(t * 2.1 + gd.phase) * 0.08;
-    gd.anim.position.y = Math.abs(Math.sin(t * 3 + gd.phase)) * 0.025;
+    gd.head.rotation.y = Math.sin(t * 1.3 + gd.phase) * 0.22;
+    gd.body.scale.y = gd.h * (1 + Math.sin(t * 3 + gd.phase) * 0.025);
+    gd.anim.position.y = Math.abs(Math.sin(t * 3 + gd.phase)) * 0.03;
   }
 }
 

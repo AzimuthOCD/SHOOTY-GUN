@@ -1018,7 +1018,7 @@ function settleQuietly(lowestTop: number) {
 }
 
 // Kid mode: Grumpkins up on the highest free tops, each one busy stealing Christmas.
-const GRUMP = { w: 0.72, h: 1.15, d: 0.55 };
+const GRUMP = { w: 0.92, h: 1.5, d: 0.7 };
 const GRUMP_LEDGE = 1.3;
 const GRUMP_STANDS = new Set<BlockKind>(['crate', 'stone', 'glass', 'barrel', 'tnt', 'plank', 'ice']);
 function addGrumps(index: number, front: Top[]) {
@@ -1053,14 +1053,14 @@ function addGrumps(index: number, front: Top[]) {
   // Not enough room up top: the rest stand on the ledge out front.
   const ground: Spot[] = [];
   for (const t of front) {
-    const n = Math.floor((t.w - 0.8) / 1.05) + 1;
+    const n = Math.floor((t.w - 1) / 1.05) + 1;
     for (let i = 0; i < n; i++) ground.push({ x: t.x - ((n - 1) * 1.05) / 2 + i * 1.05, y: t.y, z: t.z + t.d / 2 + GRUMP_LEDGE / 2 - 0.05 });
   }
-  ground.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
-  for (const g of ground) {
-    if (picked.length >= Math.max(want, 3) || (picked.length >= 3 && nUp >= 2)) break;
-    picked.push(g);
-  }
+  // Never more than three in all once the ledge is in play, spread out so they don't wall
+  // off the blocks behind them.
+  ground.sort((a, b) => a.x - b.x);
+  const nDown = Math.min(ground.length, Math.max(0, 3 - picked.length));
+  for (let i = 0; i < nDown; i++) picked.push(ground[nDown === 1 ? Math.floor(ground.length / 2) : Math.round((i * (ground.length - 1)) / (nDown - 1))]);
   picked.forEach((sp, i) => addBlock('grump', sp.x, sp.y + GRUMP.h / 2 + 0.005, sp.z, GRUMP.w, GRUMP.h, GRUMP.d, index * 3 + i));
 }
 
@@ -1779,7 +1779,7 @@ const RUBBLE_LOOK: Partial<Record<BlockKind, { colors?: string[]; rocky?: boolea
   roof: { colors: ['#a9b0b6', '#9b7b55'] },
   log: { colors: ['#8a5a2b', '#e8b878'] },
   tall: { rocky: true, colors: ['#a4472f', '#9a3f2a', '#b8ab98'] },
-  grump: { rocky: true, colors: ['#6dbb3c', '#3f7d24', '#d62839'] },
+  grump: { rocky: true, colors: ['#1fd6c8', '#b8fff2', '#ff8a1f'] },
   beam: { rocky: true, colors: ['#b9b4ab', '#8f8a82'] },
   house: { colors: ['#f3e6cf', '#c1502e'] },
   office: { rocky: true, colors: ['#cfc8bb', '#7fc0ee'] },
@@ -3177,6 +3177,7 @@ setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
 
 function win() {
   phase = 'won';
+  $('win-title').textContent = saveData.kidMode ? 'CHRISTMAS SAVED!' : 'NAILED IT!';
   endKillCam();
   // At or under par: three stars. A few over: two. Any clear at all: one.
   const stars = shotsFired <= par ? 3 : shotsFired <= par + Math.max(1, Math.ceil(par * 0.35)) ? 2 : 1;
